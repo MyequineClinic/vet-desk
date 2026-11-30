@@ -822,7 +822,7 @@ const BWT_REMS = ["Over wt", "Under wt", "OK"];
 const BWT_HT_REF = [[12, 250], [13, 345], [14, 395], [15, 460], [16, 505]];
 const BWT_PONY_MAX = {SmallPony:200, Pony:300};
 const PONY_MAINT_DE = 0.0303; // ponies at Maintenance: NRC 2007 minimum maintenance DE (Mcal per kg BW) – ponies / easy keepers
-const PONY_MAX_PCT = 0.025; // ponies: total daily intake (hay + feed + supplements, DM) never above 2.5% of present BW
+const PONY_MAX_PCT = 0.025; // every horse and pony: total daily intake (hay + feed + supplements, DM) never above 2.5% of present BW
 const BWT_UMN = {Pony:[15.58, 23.52, 1333], SmallPony:[15.58, 23.52, 1333], Arabian:[15.58, 23.52, 1344], Stock:[15.58, 23.52, 1269], Warmblood:[27.55, 25.98, 2235], Draft:[27.55, 25.98, 2092], Thoroughbred:[23.75553796, 10.69073808, 1073.380132]};
 const BWT_REF_AR = "الوزن القياسي: معادلات الوزن المثالي من جامعة مينيسوتا (الارتفاع + طول الجسم حسب نوع السلالة)؛ بالارتفاع فقط ← جدول الوزن حسب الارتفاع من Agriculture Victoria (حالة جسم متوسطة)؛ الارتفاع المستخدم هو الفئة التالية (¼ شبر = 1 إنش) فوق الارتفاع المقاس؛ الخيول النامية ← نسبة الارتفاع ونسبة الوزن البالغ حسب العمر (NRC 2007 / KER). الملاحظات حسب درجة الجسم: وزن زائد فقط إذا كانت أكثر من 5، ووزن ناقص فقط إذا كانت أقل من 4.";
 const BWT_REF_TXT = "Standard BWT: University of Minnesota Extension ideal-weight equations (height + body length, by breed type); height only → Agriculture Victoria weight-by-height table (moderate condition); the height used is the next category (¼ hand = 1 inch) above the measured height; growing horses → % mature height and % mature weight for age (NRC 2007 / KER). Remarks follow the body score: Over wt only when BCS is over 5, Under wt only when BCS is below 4.";
@@ -1628,7 +1628,7 @@ function feedCalc(inp, plan){
   }
   R.rule = rule; R.ruleWhy = why; const ov = N(plan.override); R.pct = ov !== null ? ov / 100 : rule;
   // absolute floor: never below 1% of BW (DM), even with an override – lower only under vet / nutritionist guidance outside the calculator
-  R.floorRaised = false; if (R.pct !== null && R.pct !== undefined && R.pct < 0.01) { R.pct = 0.01; R.floorRaised = true; }
+  R.floorRaised = false; { const fm = fdN(st.TOTAL_MIN_PCT) || 0.015; if (R.pct !== null && R.pct !== undefined && R.pct < fm) { R.pct = fm; R.floorRaised = true; } } // in no case below 1.5% of BW (DM)
   const ra = C.ratios.find(r => r.ratio === (plan.ratio || st.DEFAULT_RATIO)); R.ratioHay = ra ? fdN(ra.hay) : 0;
   // underweight horse (BCS below 4, or Under wt by weight when no BCS) with a Standard BWT: the ration is worked out for the Standard BWT (target), not the present weight;
   // meal size stays on the present weight. Plan "Feed for" = Present weight switches this off.
@@ -1653,22 +1653,17 @@ function feedCalc(inp, plan){
   // gain plan (underweight horse fed for its Standard BWT): extra energy so the horse gains the chosen kg/day (default 0.5 kg/day);
   // NRC 2007: about 16–24 Mcal DE per kg of gain in mature horses – 20 Mcal (83.7 MJ) used. The extra already given by feeding for the Standard BWT is counted first.
   R.gp = null;
-  R.thinNoStd = !!(bw && bcs !== null && bcs < 4 && !R.stdTarget && !R.refeed && plan.feedFor !== "present");
-  if (R.pony) R.thinNoStd = false; // ponies: no separate gain plan – the ration follows the Standard BWT and the BCS rule
+  R.thinNoStd = !!(bw && bcs !== null && bcs < 4 && !R.forStd && !R.refeed && plan.feedFor !== "present"); // BCS 1–3 always get a gain plan (no Standard BWT, or Standard not above present weight)
   if ((R.forStd || R.thinNoStd) && R.req && s) { const gk = N(plan.gain) ?? (R.pony && bw ? Math.max(0.05, Math.round(bw * 0.001 * 100) / 100) : 0.5), perKg = 20 * fdN(st.MJ_PER_MCAL), deP = bw * deF * fdN(st.MJ_PER_MCAL), fromStd = R.req.de - deP,
       extra = Math.max(0, gk * perKg - fromStd), mm = mix("me"), xDM = extra && mm ? extra * ME / mm : 0;
     if (extra) { R.req.de += extra; R.req.me += extra * ME; R.stdDM += xDM; R.req.dm = R.stdDM; }
-    R.gp = {gain:gk, std:R.stdTarget, bw, gap:R.stdTarget ? R.stdTarget - bw : null, days:gk > 0 && R.stdTarget ? Math.ceil((R.stdTarget - bw) / gk) : null, fromStd, extra, xDM, perKg, noStd:!R.stdTarget}; }
-  // ponies fed for the Standard BWT: energy = the requirement of the Standard BWT only (NRC), no extra gain energy on top
-  //   e.g. maintenance 180 kg × 0.0333 Mcal × 4.184 ≈ 25 MJ DE; the gain comes from the difference to the present weight's requirement
-  if (R.pony && R.forStd && R.gp && R.req) { const g = R.gp; if (g.extra) { R.req.de -= g.extra; R.req.me -= g.extra * ME; R.stdDM -= g.xDM; R.req.dm = R.stdDM; }
-    g.extra = Math.max(0, g.fromStd); g.xDM = 0; g.gain = Math.round(g.extra / g.perKg * 100) / 100; g.days = g.gain > 0 && g.std ? Math.ceil((g.std - bw) / g.gain) : null; g.stdOnly = true; }
+    R.gp = {gain:gk, std:R.stdTarget, bw, gap:R.stdTarget && R.forStd ? R.stdTarget - bw : null, days:gk > 0 && R.stdTarget && R.forStd ? Math.ceil((R.stdTarget - bw) / gk) : null, fromStd, extra, xDM, perKg, noStd:!R.stdTarget || !R.forStd, stdLow:!!(R.stdTarget && !R.forStd)}; }
   // ponies: total intake never above 2.5% of present BW (DM) – requirement scaled to fit; the gain plan is slowed and its days extended
-  if (R.pony && bw && R.req && R.stdDM > bw * PONY_MAX_PCT + 1e-6) { const f = bw * PONY_MAX_PCT / R.stdDM; R.ponyCap = {from:R.stdDM, to:bw * PONY_MAX_PCT};
+  if (bw && R.req && R.stdDM > bw * PONY_MAX_PCT + 1e-6) { const f = bw * PONY_MAX_PCT / R.stdDM; R.ponyCap = {from:R.stdDM, to:bw * PONY_MAX_PCT}; // every horse and pony: never above 2.5% of BW
     R.stdDM *= f; R.req.dm = R.stdDM; const mDE = ME ? mix("me") / ME : 0, avail = R.stdDM * mDE; // energy the capped intake can supply (DE per kg DM of this hay : concentrate mix)
     if (avail > 0 && R.req.de > avail) { R.req.de = avail; R.req.me = avail * ME; }
     if (R.gp) { const g = R.gp, deP = bw * deF * fdN(st.MJ_PER_MCAL), ge = Math.min(g.gain, Math.max(0, (R.req.de - deP) / g.perKg)); g.gain = Math.round(ge * 100) / 100; g.extra = Math.max(0, R.req.de - deP); g.xDM = 0; g.capped = true;
-      g.days = g.gain > 0 && g.std ? Math.ceil((g.std - bw) / g.gain) : null; } }
+      g.days = g.gain > 0 && g.std && !g.noStd ? Math.ceil((g.std - bw) / g.gain) : null; } }
   // calculation basis: DM (body weight %), ME, CP, ME/CP (enough for both at the chosen ratio), ME+CP (hay and concentrate solved for both)
   let basis = fdBasisOf(plan), hayDM = null, concDM = null; R.basisWarn = "";
   if (basis !== "DM" && !R.req) { R.basisWarn = "Needs the feeding status and body weight – calculated on DM basis."; basis = "DM"; }
@@ -1680,12 +1675,21 @@ function feedCalc(inp, plan){
   // Show jumping: total feed is never below its % of BW (2.5%, or 2% with BCS above 6) – a ME / CP basis that gives less is raised to it at the same hay : concentrate split
   R.sjRaised = false; if (/^Show jumping/.test(status) && N(plan.override) === null && R.stdDM > 0 && hayDM + concDM > 0 && hayDM + concDM < R.stdDM - 1e-6) { const f = R.stdDM / (hayDM + concDM); hayDM *= f; concDM *= f; R.sjRaised = true;
     R.basisWarn = (R.basisWarn ? R.basisWarn + " " : "") + `Show jumping: total feed raised to ${+(R.pct * 100).toFixed(2)}% of BW (DM) – the ${basis} basis alone gave less.`; }
+  // every horse and pony (not during refeeding): total feed never below the floor, whatever the basis (DM, ME, CP) –
+  //   thin (BCS below 4): the BCS rule % of BW (plus the gain plan), the extra given as hay (concentrate stays at the energy amount);
+  //   others: 1.5% of BW, energy kept – more hay, less concentrate (if hay alone already gives the energy at 1.5%, concentrate 0)
+  R.ponyFloor = null;
+  if (bw && !R.refeed && hayDM + concDM > 0) { const tot = hayDM + concDM, thinP = bcs !== null && bcs < 4 && N(plan.override) === null, minT0 = thinP ? Math.max(R.stdDM, bw * lo) : bw * lo, minT = Math.min(minT0, bw * PONY_MAX_PCT);
+    if (tot < minT - 1e-6) { R.ponyFloor = {from:tot, to:minT, thin:thinP};
+      if (thinP || !(cME > hME)) hayDM += minT - tot;
+      else { const E = hayDM * hME + concDM * cME, c = Math.max(0, Math.min(concDM, (E - minT * hME) / (cME - hME))); concDM = c; hayDM = minT - c; }
+      R.basisWarn = (R.basisWarn ? R.basisWarn + " " : "") + T2(`${R.pony ? "Pony" : "Floor"}: total feed raised to ${fdP(minT / bw, 2)} of BW (${fdF(minT, 2)} kg DM, was ${fdF(tot, 2)} kg) – ` + (thinP ? `thin (BCS ${bcs}): extra given as hay.` : "more hay, less concentrate, same energy."), `${R.pony ? "بوني" : "الحد الأدنى"}: إجمالي العلف رُفع إلى ${fdP(minT / bw, 2)} من الوزن (${fdF(minT, 2)} كجم مادة جافة، كان ${fdF(tot, 2)} كجم) – ` + (thinP ? `نحيف (درجة ${bcs}): الزيادة من الدريس.` : "دريس أكثر ومركز أقل بنفس الطاقة.")); } }
   if (R.refeed && s) { const mDE = bw * fdN((C.statuses.find(x => x.status === "Maintenance") || s).DE_Mcal_per_kgBW) * fdN(st.MJ_PER_MCAL) * R.refeed.frac, rf = R.refeed.alf || fh;
     if (R.req) { R.req.de = mDE; R.req.me = mDE * ME; }
     hayDM = rf && rf.de ? mDE / rf.de : 0; concDM = 0; R.meals = R.refeed.meals; R.refeed.hayRow = rf; R.refeed.de = mDE;
     R.basisWarn = (R.basisWarn ? R.basisWarn + " " : "") + `Refeeding day ${R.refeed.day} of 10 – ${rf ? rf.feed : "hay"} only, ${Math.round(R.refeed.frac * 100)}% of maintenance energy (present weight).`; }
-  if (R.pony && bw && hayDM + concDM > bw * PONY_MAX_PCT + 1e-6) { const f = bw * PONY_MAX_PCT / (hayDM + concDM); if (!R.ponyCap) R.ponyCap = {from:hayDM + concDM, to:bw * PONY_MAX_PCT}; hayDM *= f; concDM *= f; }
-  if (R.ponyCap) R.basisWarn = (R.basisWarn ? R.basisWarn + " " : "") + T2(`Pony: total feed capped at 2.5% of BW (${fdF(R.ponyCap.to, 2)} kg DM, was ${fdF(R.ponyCap.from, 2)} kg)` + (R.gp && R.gp.capped && !R.gp.stdOnly ? " – gain plan slowed, days extended." : "."), `بوني: إجمالي العلف بحد أقصى 2.5% من الوزن (${fdF(R.ponyCap.to, 2)} كجم مادة جافة، كان ${fdF(R.ponyCap.from, 2)} كجم)` + (R.gp && R.gp.capped && !R.gp.stdOnly ? " – خطة الزيادة أبطأ والأيام أطول." : "."));
+  if (bw && !R.refeed && hayDM + concDM > bw * PONY_MAX_PCT + 1e-6) { const f = bw * PONY_MAX_PCT / (hayDM + concDM); if (!R.ponyCap) R.ponyCap = {from:hayDM + concDM, to:bw * PONY_MAX_PCT}; hayDM *= f; concDM *= f; }
+  if (R.ponyCap) R.basisWarn = (R.basisWarn ? R.basisWarn + " " : "") + T2(`${R.pony ? "Pony" : "Maximum"}: total feed capped at 2.5% of BW (${fdF(R.ponyCap.to, 2)} kg DM, was ${fdF(R.ponyCap.from, 2)} kg)` + (R.gp && R.gp.capped && !R.gp.stdOnly ? " – gain plan slowed, days extended." : "."), `${R.pony ? "بوني" : "الحد الأقصى"}: إجمالي العلف بحد أقصى 2.5% من الوزن (${fdF(R.ponyCap.to, 2)} كجم مادة جافة، كان ${fdF(R.ponyCap.from, 2)} كجم)` + (R.gp && R.gp.capped && !R.gp.stdOnly ? " – خطة الزيادة أبطأ والأيام أطول." : "."));
   R.basis = basis; R.totalDM = hayDM + concDM; R.hayFrac = R.totalDM ? hayDM / R.totalDM : hf; R.concFrac = 1 - R.hayFrac; R.planPct = bw ? R.totalDM / bw : null;
   const item = (key, label, name, plannedDM, grams, row) => { const f = row !== undefined ? row : (name ? feedRow(name) : null), dmf = f ? f.dm / 100 : 0;
     const plannedAF = dmf ? plannedDM / dmf : 0, a = N(adj[key]), used = a !== null ? (grams ? a / 1000 : a) : plannedAF, uDM = used * dmf;
@@ -1853,7 +1857,7 @@ function fdCalcView(body){
     <div class="kv" style="margin-top:8px">
       <div>Total feed % BW by rule</div><div${R.rule !== null && (R.rule < fdN(st.TOTAL_MIN_PCT) || R.rule > fdN(st.TOTAL_MAX_PCT)) ? ' class="fdred"' : ""}>${R.rule === null ? '<span class="muted">needs body score</span>' : fdP(R.rule, 2) + " (" + esc(R.ruleWhy) + ")"}</div>
       <div>Total feed % BW used (DM)</div><div${R.ruleOut ? ' class="fdred"' : ""}>${R.pct === null || R.pct === undefined ? "" : fdP(R.pct, 2)}${N(P.override) !== null ? " – override" : ""}</div>
-      ${R.refeed ? `<div>Refeeding</div><div data-notr class="fdred">${esc(fdRefeedTxt(R))}</div>` : ""}${R.floorRaised ? `<div>Floor</div><div class="fdred">Raised to 1% of BW (DM) – the safe minimum; lower only under vet / nutritionist guidance.</div>` : ""}
+      ${R.refeed ? `<div>Refeeding</div><div data-notr class="fdred">${esc(fdRefeedTxt(R))}</div>` : ""}${R.floorRaised ? `<div>Floor</div><div class="fdred">Raised to 1.5% of BW (DM) – feeding plan never below 1.5% of BW.</div>` : ""}
       ${R.gp ? `<div>Underweight – gain plan</div><div data-notr>${esc(fdGainTxt(R))}</div>` : ""}
       <div>Calculation basis</div><div>${esc((FD_BASIS.find(b => b[0] === R.basis) || [, R.basis])[1])}${R.basisWarn ? ` <span class="fdred small">${esc(R.basisWarn)}</span>` : ""}</div>
       <div>Hay / concentrate (% of DM)</div><div>${fdP(R.hayFrac, 0)} / ${fdP(R.concFrac, 0)}${R.basis === "ME+CP" ? " (result of ME+CP)" : ""}</div>
@@ -2439,7 +2443,9 @@ const fdRefeedTxt = R => { const f = R.refeed; if (!f) return ""; const hay = f.
     `إعادة التغذية (حصان متجوع) – اليوم ${f.day} من 10: ${hay} فقط، ${fdF(kg, 2)} كجم كما يقدم يومياً في ${f.meals} وجبات (حوالي ${fdF(kg / f.meals, 2)} كجم كل ${every} ساعات) = ${Math.round(f.frac * 100)}% من طاقة الحفظ للوزن الحالي؛ بدون مركزات أو مكملات حالياً؛ ماء وملح بحرية؛ فحص بيطري (الفوسفور والبوتاسيوم والمغنيسيوم) في الأيام الأولى. بعد اليوم 10: خطة الحصان النحيف العادية وخطة الزيادة إلى الوزن القياسي.${f.alf ? "" : " (لا يوجد دريس برسيم في مكتبة الأعلاف – يستخدم الدريس المختار؛ البرسيم مفضل.)"}`); };
 // gain plan line (calculator, prints)
 const fdGainTxt = R => { const g = R.gp; if (!g) return ""; const kg = x => fdF(x, 0) + T2(" kg", " كجم");
-  if (g.noStd) return T2(`BCS below 4 – gain plan ${fdF(g.gain, 2)} kg/day on the present weight ${kg(g.bw)} (no Standard BWT – add breed, age and height to see the target and days)`, `درجة الجسم أقل من 4 – خطة زيادة ${fdF(g.gain, 2)} كجم/يوم على الوزن الحالي ${kg(g.bw)} (لا يوجد وزن قياسي – أضف السلالة والعمر والارتفاع لمعرفة الهدف والأيام)`)
+  if (g.noStd) return (g.stdLow ? T2(`BCS below 4 – gain plan ${fdF(g.gain, 2)} kg/day on the present weight ${kg(g.bw)} (Standard BWT ${kg(g.std)} is not above the present weight – the body score is trusted)`, `درجة الجسم أقل من 4 – خطة زيادة ${fdF(g.gain, 2)} كجم/يوم على الوزن الحالي ${kg(g.bw)} (الوزن القياسي ${kg(g.std)} ليس أعلى من الوزن الحالي – يُعتمد على درجة الجسم)`)
+    : T2(`BCS below 4 – gain plan ${fdF(g.gain, 2)} kg/day on the present weight ${kg(g.bw)} (no Standard BWT – add breed, age and height to see the target and days)`, `درجة الجسم أقل من 4 – خطة زيادة ${fdF(g.gain, 2)} كجم/يوم على الوزن الحالي ${kg(g.bw)} (لا يوجد وزن قياسي – أضف السلالة والعمر والارتفاع لمعرفة الهدف والأيام)`))
+    + (g.capped ? T2(" · limited by the 2.5% BW intake cap", " · محدود بسقف 2.5% من الوزن") : "")
     + (g.extra ? T2(` · extra energy for gain ${fdF(g.extra, 1)} MJ DE${g.xDM ? ` (+${fdF(g.xDM, 2)} kg DM)` : ""}`, ` · طاقة إضافية للزيادة ${fdF(g.extra, 1)} ميجاجول DE${g.xDM ? ` (+${fdF(g.xDM, 2)} كجم مادة جافة)` : ""}`) : "") + T2(" · re-weigh every 2–4 weeks", " · أعد الوزن كل 2–4 أسابيع");
   if (g.stdOnly) return T2(`Fed for Standard BWT ${kg(g.std)} (present ${kg(g.bw)}, ${kg(g.gap)} under) – pony: no additional gain plan; energy = Standard BWT requirement (NRC minimum maintenance), total feed not above 2.5% of BW`, `محسوب على الوزن القياسي ${kg(g.std)} (الحالي ${kg(g.bw)}، ناقص ${kg(g.gap)}) – بوني: بدون خطة زيادة إضافية؛ الطاقة = احتياج الوزن القياسي (الحد الأدنى للإعاشة NRC)، وإجمالي العلف لا يزيد عن 2.5% من الوزن`)
     + (g.gain > 0 && g.days ? T2(` · expected gain about ${fdF(g.gain, 2)} kg/day (≈ ${Math.round(g.days / 7)} weeks)`, ` · الزيادة المتوقعة حوالي ${fdF(g.gain, 2)} كجم/يوم (≈ ${Math.round(g.days / 7)} أسبوعاً)`) : "")
@@ -2448,7 +2454,7 @@ const fdGainTxt = R => { const g = R.gp; if (!g) return ""; const kg = x => fdF(
     + (g.gain > 0 ? T2(` · gain plan ${fdF(g.gain, 2)} kg/day → about ${g.days} days (≈ ${Math.round(g.days / 7)} weeks) to reach it`, ` · خطة الزيادة ${fdF(g.gain, 2)} كجم/يوم ← حوالي ${g.days} يوماً (≈ ${Math.round(g.days / 7)} أسبوعاً) للوصول إليه`)
       + (g.extra ? T2(` · extra energy for gain ${fdF(g.extra, 1)} MJ DE${g.xDM ? ` (+${fdF(g.xDM, 2)} kg DM)` : ""}`, ` · طاقة إضافية للزيادة ${fdF(g.extra, 1)} ميجاجول DE${g.xDM ? ` (+${fdF(g.xDM, 2)} كجم مادة جافة)` : ""}`) : "") : "")
     + (g.stdOnly ? T2(" · pony: energy = Standard BWT requirement only (NRC), no extra on top", " · بوني: الطاقة = احتياج الوزن القياسي فقط (NRC) دون إضافة") : "")
-    + (g.capped ? T2(" · pony: limited by the 2.5% BW intake cap", " · بوني: محدود بسقف 2.5% من الوزن") : "")
+    + (g.capped ? T2(" · limited by the 2.5% BW intake cap", " · محدود بسقف 2.5% من الوزن") : "")
     + T2(" · re-weigh every 2–4 weeks; at the Standard BWT the ration returns to normal", " · أعد الوزن كل 2–4 أسابيع؛ عند الوصول للوزن القياسي يعود العلف للطبيعي"); };
 const fdPlanTxt = (P, R) => `Basis ${R.basis} · Ratio ${P.ratio} · Hay: ${R.feeds[0].name || P.hay || "–"} · Concentrate: ${R.concList.map(c => c.name + " " + fdP(c.w, 0)).join(" + ") || "–"}${N(P.override) !== null ? " · Override " + P.override + "%" : ""}`;
 let FD_SUMMODE = "cmp";
