@@ -643,6 +643,7 @@ async function applyUpdate(){
 }
 let renderPending = false;
 function onData(){
+  try { horseQrOpen(); } catch(e){}
   const keys = LIVE_KEYS;
   if (S.live) showLive();
   if (keys.every(k => S.loaded[k]) && !S.live) { S.live = true; showLive(); $("#clinicName").textContent = ST().clinic || "Equine Vet Clinic Desk"; render(true); drawNotif(); drawHeaderCounts(); syncPrev(); return; }
@@ -2509,7 +2510,7 @@ const FD_SUMK = [["feed","Feed kg",2],["hay","Hay kg",2],["de","DE MJ",1],["me",
 // all horses summary – landscape; "cmp" = Ongoing / Required / Short-Surplus (DE, ME, CP, Ca, P), "req" = only Required / Recommended; checks stay in the calculator
 function fdAllPrint(D){
   const hlT = (h, R, ov) => fdTags(h, R).map(x => ` <small style="border:1px solid #999;border-radius:8px;padding:0 4px" data-notr>${esc(x)}</small>`).join("") + (ov ? ` <small data-notr>(${esc(T2("adjusted individually", "معدّل فردياً"))})</small>` : "");
-  const mode = FD_SUMMODE, LVg = st => FD_SUMREQ === "both" ? ["std", "min"] : FD_SUMREQ === "grp" ? [fdGreq(st)] : [FD_SUMREQ === "min" ? "min" : "std"], LV = FD_SUMREQ === "grp" ? ["std"] : LVg(""), LT = l => T2(...FD_REQL[l]), both = LV.length > 1, idOf = h => h.pid || h.listNo || "", hl = (h, inp) => `<b>${esc(fdHName(h))}</b>${idOf(h) ? " · ID " + esc(idOf(h)) : ""}`;
+  const mode = FD_SUMMODE, LVg = st => FD_SUMREQ === "both" ? ["std", "min"] : FD_SUMREQ === "grp" ? [fdGreq(st)] : [FD_SUMREQ === "min" ? "min" : "std"], LV = FD_SUMREQ === "grp" ? ["std"] : LVg(""), LT = l => T2(...FD_REQL[l]), both = LV.length > 1, idOf = h => h.pid || h.listNo || "", hl = (h, inp) => `<b>${esc(fdHName(h))}</b>${idOf(h) ? " · ID " + esc(idOf(h)) : ""} <span style="display:inline-block;vertical-align:middle;margin-left:2px">${QR.svg(horseQrText(h), "17mm")}</span>`;
   const groups = D.groups.map(g => { const LV = LVg(g.st), both = LV.length > 1;
     const COLS = []; if (mode === "req") g.rows.forEach(r => { if (!r.stop) fdRecItems(r.R, LV[0]).forEach(it => { const key = it.name + "|" + it.unit; if (!COLS.some(c => c.key === key)) COLS.push({key, name:it.name, unit:it.unit}); }); });
     const rows = g.rows.map(r => { const {h, inp, R} = r, hlR = (hh, ii) => hl(hh, ii) + (r.stop ? "" : hlT(hh, R, r.ov)), bw = inp.bw === null ? '<span style="color:#b00">' + esc(FD_NOD) + "</span>" : esc(fdF(inp.bw, 0)) + " kg" + (R && R.gp ? `<div style="font-size:9px;color:#555" data-notr>${esc(T2("fed for", "محسوب على") + " " + fdF(R.gp.std, 0) + (R.gp.stdOnly ? T2(" kg", " كجم") : T2(" kg · gain ", " كجم · زيادة ") + fdF(R.gp.gain, 2) + T2(" kg/day", " كجم/يوم")))}</div>` : "");
@@ -3358,7 +3359,7 @@ function homeTickHTML(){
 }
 // At a Glance: groups that open to show their links
 function homeGlanceHTML(C){
-  const G = [["horses","Horses","الخيل",[["Horses Data","#horses","horses:list"],["Summary by Category","#horses","horses:summary"],["Full table","#horses","horses:table"],["Examination Sheet and Records","horse-file.html"],["Horse List & summary","horse-file.html?list=1"],["Breeding Mgt","#breeding"]]],
+  const G = [["horses","Horses","الخيل",[["Horses Data","#horses","horses:list"],["Summary by Category","#horses","horses:summary"],["Full table","#horses","horses:table"],["Barcode list","#horses","horses:qr"],["Examination Sheet and Records","horse-file.html"],["Horse List & summary","horse-file.html?list=1"],["Breeding Mgt","#breeding"]]],
     ["rx","Treatment","العلاج",[["New prescription","#rx"],["History & search","#history"],["Medicines & doses","#meds"],["Diseases","#diseases"],["Find & edit","#finder"]]],
     ["vaccdew","Preventive care","الرعاية الوقائية",[["Vaccination & deworming","#vaccdew"],["Due vaccine","#horses","horses:vaccDue"],["Due deworming","#horses","horses:dewDue"],["Non vaccinated","#horses","horses:vaccNon"]]],
     ["feeding","Stable management","إدارة الإسطبل",[["Feeding Management","#feeding"],["Stock","#stock"],["Notes","#notes"]]],
@@ -3369,7 +3370,7 @@ function homeGlanceHTML(C){
 function homeGo(go){
   const [v, x] = go.split(":");
   if (v === "install") { const n = $("#navInstall"); if (n) n.click(); return; }
-  if (v === "horses") { if (["list","table","summary"].includes(x)) HVIEW = x; else { HVIEW = "summary"; HSUM = x; } try { localStorage.setItem("mec_hview", HVIEW); } catch(e){}
+  if (v === "horses") { if (["list","table","summary","qr"].includes(x)) HVIEW = x; else { HVIEW = "summary"; HSUM = x; } try { localStorage.setItem("mec_hview", HVIEW); } catch(e){}
     if (location.hash === "#horses") route(); else location.hash = "#horses"; }
 }
 // vet name for Arabic mode: the Arabic name from Settings, otherwise "Dr." → "د."
@@ -4882,6 +4883,111 @@ function cropPhoto(src, opts){
   });
 }
 // click a horse photo → short info on one side, photo in the middle, ident marking on the other side
+/* ---------- QR code (built in, no library; byte mode, UTF-8) ---------- */
+const QR = (() => {
+  const ECW = {L:[-1,7,10,15,20,26,18,20,24,30,18,20,24,26,30,22,24,28,30,28,28,28,28,30,30,26,28,30,30,30,30,30,30,30,30,30,30,30,30,30,30],
+    M:[-1,10,16,26,18,24,16,18,22,22,26,30,22,22,24,24,28,28,26,26,26,26,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28]};
+  const NBL = {L:[-1,1,1,1,1,1,2,2,2,2,4,4,4,4,4,6,6,6,6,7,8,8,9,9,10,12,12,12,13,14,15,16,17,18,19,19,20,21,22,24,25],
+    M:[-1,1,1,1,2,2,4,4,4,5,5,5,8,9,9,10,10,11,13,14,16,17,17,18,20,21,23,25,26,28,29,31,33,35,37,38,40,43,45,47,49]};
+  const FMT = {L:1, M:0};
+  const rawMods = v => { let r = (16 * v + 128) * v + 64; if (v >= 2) { const n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v >= 7) r -= 36; } return r; };
+  const dataCW = (v, e) => Math.floor(rawMods(v) / 8) - ECW[e][v] * NBL[e][v];
+  const gmul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; } return z & 255; };
+  const rsDiv = deg => { const r = new Array(deg).fill(0); r[deg - 1] = 1; let root = 1;
+    for (let i = 0; i < deg; i++) { for (let j = 0; j < deg; j++) { r[j] = gmul(r[j], root); if (j + 1 < deg) r[j] ^= r[j + 1]; } root = gmul(root, 2); } return r; };
+  const rsRem = (data, div) => { const r = div.map(() => 0);
+    for (const b of data) { const f = b ^ r.shift(); r.push(0); div.forEach((c, i) => r[i] ^= gmul(c, f)); } return r; };
+  const align = v => { if (v === 1) return []; const n = Math.floor(v / 7) + 2, step = v === 32 ? 26 : Math.ceil((v * 4 + 4) / (n * 2 - 2)) * 2, r = [6];
+    for (let p = v * 4 + 10; r.length < n; p -= step) r.splice(1, 0, p); return r; };
+  function encode(text, ecl){
+    const e = ecl === "M" ? "M" : "L", bytes = [...new TextEncoder().encode(String(text))];
+    let v = 1; for (; v <= 40; v++) { const cc = v < 10 ? 8 : 16; if (4 + cc + bytes.length * 8 <= dataCW(v, e) * 8) break; }
+    if (v > 40) return null;
+    const bits = [], put = (x, n) => { for (let i = n - 1; i >= 0; i--) bits.push((x >>> i) & 1); };
+    put(4, 4); put(bytes.length, v < 10 ? 8 : 16); bytes.forEach(b => put(b, 8));
+    const cap = dataCW(v, e) * 8; put(0, Math.min(4, cap - bits.length)); put(0, (8 - bits.length % 8) % 8);
+    for (let p = 0xEC; bits.length < cap; p ^= 0xEC ^ 0x11) put(p, 8);
+    const dw = []; for (let i = 0; i < bits.length; i += 8) dw.push(bits.slice(i, i + 8).reduce((a, b) => a << 1 | b, 0));
+    // split into blocks, add error correction, interleave
+    const nb = NBL[e][v], ec = ECW[e][v], raw = Math.floor(rawMods(v) / 8), nShort = nb - raw % nb, shortLen = Math.floor(raw / nb), div = rsDiv(ec), blocks = [];
+    for (let i = 0, k = 0; i < nb; i++) { const dat = dw.slice(k, k + shortLen - ec + (i < nShort ? 0 : 1)); k += dat.length;
+      const b = dat.concat(rsRem(dat, div)); if (i < nShort) b.splice(shortLen - ec, 0, -1); blocks.push(b); }
+    const cw = []; for (let i = 0; i < blocks[0].length; i++) blocks.forEach((b, j) => { if (i !== shortLen - ec || j >= nShort) cw.push(b[i]); });
+    // matrix
+    const size = v * 4 + 17, M = [...Array(size)].map(() => new Array(size).fill(false)), F = [...Array(size)].map(() => new Array(size).fill(false));
+    const set = (x, y, d) => { M[y][x] = d; F[y][x] = true; };
+    for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    const finder = (cx, cy) => { for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const d = Math.max(Math.abs(dx), Math.abs(dy)), x = cx + dx, y = cy + dy; if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4); } };
+    finder(3, 3); finder(size - 4, 3); finder(3, size - 4);
+    const ap = align(v); ap.forEach((a, i) => ap.forEach((b, j) => { if (!(i === 0 && j === 0 || i === 0 && j === ap.length - 1 || i === ap.length - 1 && j === 0))
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(a + dx, b + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1); }));
+    const drawFmt = mask => { const d = FMT[e] << 3 | mask; let r = d; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537); const b = (d << 10 | r) ^ 0x5412, g = i => ((b >>> i) & 1) !== 0;
+      for (let i = 0; i <= 5; i++) set(8, i, g(i)); set(8, 7, g(6)); set(8, 8, g(7)); set(7, 8, g(8)); for (let i = 9; i < 15; i++) set(14 - i, 8, g(i));
+      for (let i = 0; i < 8; i++) set(size - 1 - i, 8, g(i)); for (let i = 8; i < 15; i++) set(8, size - 15 + i, g(i)); set(8, size - 8, true); };
+    drawFmt(0);
+    if (v >= 7) { let r = v; for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1F25); const b = v << 12 | r;
+      for (let i = 0; i < 18; i++) { const bt = ((b >>> i) & 1) !== 0, a = size - 11 + i % 3, c = Math.floor(i / 3); set(a, c, bt); set(c, a, bt); } }
+    let i = 0; for (let right = size - 1; right >= 1; right -= 2) { if (right === 6) right = 5;
+      for (let vert = 0; vert < size; vert++) for (let j = 0; j < 2; j++) { const x = right - j, up = ((right + 1) & 2) === 0, y = up ? size - 1 - vert : vert;
+        if (!F[y][x] && i < cw.length * 8) { M[y][x] = ((cw[i >>> 3] >>> (7 - (i & 7))) & 1) !== 0; i++; } } }
+    const MK = [(x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, x => x % 3 === 0, (x, y) => (x + y) % 3 === 0, (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0,
+      (x, y) => x * y % 2 + x * y % 3 === 0, (x, y) => (x * y % 2 + x * y % 3) % 2 === 0, (x, y) => ((x + y) % 2 + x * y % 3) % 2 === 0];
+    const applyMask = m => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!F[y][x] && MK[m](x, y)) M[y][x] = !M[y][x]; };
+    const penalty = () => { let p = 0; const line = get => { for (let a = 0; a < size; a++) { let run = 1; const seq = [];
+        for (let b = 0; b < size; b++) { seq.push(get(a, b)); if (b > 0) { if (get(a, b) === get(a, b - 1)) { run++; if (run === 5) p += 3; else if (run > 5) p++; } else run = 1; } }
+        const s = "0000" + seq.map(x => x ? 1 : 0).join("") + "0000"; for (const pat of ["10111010000", "00001011101"]) { let k = s.indexOf(pat); while (k >= 0) { p += 40; k = s.indexOf(pat, k + 1); } } } };
+      line((a, b) => M[a][b]); line((a, b) => M[b][a]);
+      for (let y = 0; y < size - 1; y++) for (let x = 0; x < size - 1; x++) { const c = M[y][x]; if (c === M[y][x + 1] && c === M[y + 1][x] && c === M[y + 1][x + 1]) p += 3; }
+      let dark = 0; M.forEach(r => r.forEach(c => dark += c ? 1 : 0)); p += Math.floor(Math.abs(dark * 20 - size * size * 10) / (size * size)) * 10; return p; };
+    let best = 0, bp = Infinity; for (let m = 0; m < 8; m++) { applyMask(m); drawFmt(m); const p = penalty(); if (p < bp) { bp = p; best = m; } applyMask(m); }
+    applyMask(best); drawFmt(best);
+    return {size, M, version:v};
+  }
+  // SVG (black on white, 4-module quiet zone); px = shown size (CSS value, e.g. "22mm" or 160)
+  function svg(text, px, ecl){
+    const q = encode(text, ecl); if (!q) return "";
+    const n = q.size + 8; let d = "";
+    q.M.forEach((r, y) => r.forEach((c, x) => { if (c) d += `M${x + 4} ${y + 4}h1v1h-1z`; }));
+    const w = typeof px === "number" ? px + "px" : px;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" width="${w}" height="${w}" shape-rendering="crispEdges" style="background:#fff;display:inline-block;vertical-align:middle"><path fill="#000" d="${d}"/></svg>`;
+  }
+  return {encode, svg};
+})();
+
+/* ---------- Horse barcode (QR): scan with Google Lens / camera → horse card details + link to open the card on this site ---------- */
+const horseQrUrl = h => location.origin + location.pathname.replace(/[^/]*$/, "") + "index.html?horse=" + encodeURIComponent(h._id);
+function horseQrText(h){
+  const a = horseAge(h), HB = horseBwt(h), L = (en, ar, v) => v === undefined || v === null || String(v).trim() === "" ? "" : T2(en, ar) + ": " + v;
+  return [(ST().clinic || "My Equine Clinic") + " – " + T2("Horse card", "بطاقة الحصان"),
+    L("Name", "الاسم", [h.name, h.nameEn].filter(Boolean).join(" / ")), L("Patient ID", "رقم المريض", h.pid), L("Type / Sex", "النوع / الجنس", h.sex), L("Breed", "السلالة", h.breed),
+    L("Born", "الميلاد", [h.birth ? dshow(h.birth) : h.birthYear, a === null ? "" : "(" + a + T2(" yrs", " سنة") + ")"].filter(Boolean).join(" ")), L("Colour", "اللون", h.color),
+    L("Body weight", "وزن الجسم", h.weightKg ? h.weightKg + T2(" kg", " كجم") + (HB.std ? " (" + T2("Standard", "القياسي") + " " + Math.round(HB.std) + T2(" kg", " كجم") + ")" : "") : ""),
+    L("Height", "الارتفاع", heightShow(h.heightCm)), L("BCS", "حالة الجسم", h.bcs), L("Category", "الفئة", h.category), L("Feeding status", "الحالة الغذائية", h.feedStatus), L("Microchip", "الشريحة", h.microchip),
+    T2("Open card", "فتح البطاقة") + ": " + horseQrUrl(h)].filter(Boolean).join("\n");
+}
+// a scanned link (index.html?horse=ID) opens that horse card once Horses Data is loaded (after sign-in)
+let HQR_PEND = ""; try { HQR_PEND = new URLSearchParams(location.search).get("horse") || ""; } catch(e){}
+function horseQrOpen(){
+  if (!HQR_PEND || !S.loaded || !S.loaded.horses) return;
+  const id = HQR_PEND; HQR_PEND = "";
+  try { history.replaceState(null, "", location.pathname + location.hash); } catch(e){}
+  if ((S.horses || []).some(x => x._id === id)) setTimeout(() => showHorseCard(id), 400); else toast(T2("This horse is not in Horses Data any more.", "هذا الحصان لم يعد موجوداً في بيانات الخيل."));
+}
+// Horses Data › Barcode list – one barcode per horse, by name
+let HQR_Q = "";
+function renderHorseQr(main, all){
+  const list = all.slice().sort((a, b) => hNm(a).localeCompare(hNm(b))), q = hk(HQR_Q), shown = list.filter(h => !q || [h.name, h.nameEn, h.pid, h.listNo].some(v => hk(v).includes(q)));
+  main.innerHTML = `<div class="panel"><div class="row"><h2 style="margin:0">Horses Data / بيانات الخيل</h2><span class="spacer"></span><button class="pri" id="hqPrint">🖨 Print barcodes</button></div>
+    ${hTabs()}
+    <p class="small muted">One barcode (QR) for each horse, by name. Scan it with Google Lens or the phone camera to read the horse card details; the link at the end opens the full horse card on this site (sign-in needed).</p>
+    <div class="row"><input id="hqQ" placeholder="Filter by name or ID…" value="${esc(HQR_Q)}" style="max-width:300px"><span class="small muted">${shown.length} horse(s)</span></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-top:10px">${shown.map(h => `<div data-hz="${esc(h._id)}" title="Open horse card" style="border:1px solid var(--line);border-radius:8px;padding:8px;text-align:center;cursor:pointer;background:#fff;color:#000">${QR.svg(horseQrText(h), 140)}<div><b class="ar">${esc(hNm(h))}</b></div>${h.pid ? `<div class="small" style="color:#555">ID ${esc(h.pid)}</div>` : ""}</div>`).join("") || '<p class="muted">No horses found.</p>'}</div></div>`;
+  main.querySelectorAll("[data-hv]").forEach(b => b.onclick = () => { HVIEW = b.dataset.hv; try { localStorage.setItem("mec_hview", HVIEW); } catch(e){} render(true); });
+  main.querySelectorAll("[data-hz]").forEach(b => b.onclick = () => showHorseCard(b.dataset.hz));
+  $("#hqQ").addEventListener("input", e => { HQR_Q = e.target.value; const p = e.target.selectionStart; render(true); const n = $("#hqQ"); if (n) { n.focus(); n.setSelectionRange(p, p); } });
+  $("#hqPrint").onclick = () => openPrint(docPage("Horse barcodes", `<h1>Horse barcodes</h1><p>${esc(dshow(today()))} · ${shown.length} horse(s)</p>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5mm">${shown.map(h => `<div style="border:1px solid #bbb;border-radius:6px;padding:3mm;text-align:center;break-inside:avoid">${QR.svg(horseQrText(h), "38mm")}<div style="font-weight:700;margin-top:1mm">${esc(hNm(h))}</div>${h.pid ? `<div style="font-size:11px;color:#444">ID ${esc(h.pid)}</div>` : ""}</div>`).join("")}</div>`));
+}
 function showHorseCard(id){
   const h = (S.horses || []).find(x => x._id === id); if (!h) return;
   const im = horseImg(id), mi = horseMarkImg(id), a = horseAge(h), mk = horseMarking(h), cap = horseCapName(h), HB = horseBwt(h);
@@ -4895,7 +5001,8 @@ function showHorseCard(id){
     <div class="hcard">
       <div class="side"><h3>Short info</h3>${info.map(([l, v]) => l === "Breed" ? `<div class="kvr"><span>${esc(l)}</span><b><input id="hcBreed" list="dl_hcbreeds" value="${esc(h.breed || "")}" placeholder="e.g. Thoroughbred" style="width:9em;padding:1px 4px"><datalist id="dl_hcbreeds">${[...new Set([...(L().breeds || []), "Thoroughbred", "Arabian", "Warmblood", "Quarter Horse", "Pony", "Pony cross", "Shetland pony", "Draft"])].map(x => `<option>${esc(x)}</option>`).join("")}</datalist></b></div>` : l === "Body length (inch)" || l === "Heart girth (inch)" ? `<div class="kvr"><span>${esc(l)}</span><b><input id="${l === "Body length (inch)" ? "hcLen" : "hcGirth"}" type="number" step="0.1" data-notr value="${esc(l === "Body length (inch)" ? (h.lengthIn ?? "") : (h.girthIn ?? ""))}" title="Filled from the ⚖ Weight formula (Horses Data › Edit) – can be typed here" style="width:6em;padding:1px 4px"></b></div>` : l === "Remarks on BWT" ? `<div class="kvr"><span>${esc(l)}</span><b><select id="hcBwtRem" data-noother title="${esc(HB.std ? "Standard " + Math.round(HB.std) + " kg – " + HB.method : "Standard BWT " + (HB.need || "needs breed, age, height"))}" style="width:auto;padding:1px 4px"><option value="">${esc("Auto" + (HB.auto ? " – " + HB.auto : ""))}</option>${BWT_REMS.map(x => `<option value="${esc(x)}"${h.bwtRemark === x ? " selected" : ""}>${esc(x)}</option>`).join("")}${h.bwtRemark && !BWT_REMS.includes(h.bwtRemark) ? `<option selected>${esc(h.bwtRemark)}</option>` : ""}</select></b></div>` : `<div class="kvr"><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join("") || '<p class="muted small">No details yet.</p>'}</div>
       <figure>${im ? `<img src="${esc(im.data)}" alt="${esc(cap)}" data-act="zoom">` : '<div class="muted" style="padding:50px 0;border:1px dashed var(--line);border-radius:8px">🐴<br>No photo yet</div>'}
-        <figcaption><b>${esc(cap)}</b><div class="muted small">${[h.color, h.headMark, h.legMark].filter(Boolean).map(mkShow).join(" · ")}</div></figcaption></figure>
+        <figcaption><b>${esc(cap)}</b><div class="muted small">${[h.color, h.headMark, h.legMark].filter(Boolean).map(mkShow).join(" · ")}</div></figcaption>
+        <div style="margin-top:8px;text-align:center"><span style="display:inline-block;padding:4px;background:#fff;border-radius:6px">${QR.svg(horseQrText(h), 170)}</span><div class="muted small">Scan with Google Lens / camera to see this horse card</div></div></figure>
       <div class="side"><h3>Ident marking</h3>${horseMarksHTML(h, "mkline") || '<p class="muted small">No colour or markings typed yet – add them with “Photo / caption”.</p>'}
         ${mi ? `<img src="${esc(mi.data)}" alt="Marking" data-act="zoomm" style="max-width:100%;border-radius:6px;border:1px solid var(--line);cursor:zoom-in">` : ""}
         <div class="row" style="margin-top:6px"><button class="small" data-act="mark">${mi ? "Change marking photo" : "+ Marking photo / diagram"}</button></div></div>
@@ -6445,7 +6552,7 @@ async function moveHorseRow(id, dir, list){
 
 /* ---------- Horses Data: compact list (name only – tap to open), full table, summary by category ---------- */
 function hTabs(){
-  return `<div class="row htabs" role="tablist" style="margin:10px 0 4px">${[["list","🐴 Horses"],["table","▦ Full table"],["summary","📊 Summary by Category"]].map(([v, t]) => `<button class="${HVIEW === v ? "pri" : ""}" data-hv="${v}" role="tab" aria-selected="${HVIEW === v}">${t}</button>`).join("")}</div>`;
+  return `<div class="row htabs" role="tablist" style="margin:10px 0 4px">${[["list","🐴 Horses"],["table","▦ Full table"],["summary","📊 Summary by Category"],["qr","▥ Barcode list"]].map(([v, t]) => `<button class="${HVIEW === v ? "pri" : ""}" data-hv="${v}" role="tab" aria-selected="${HVIEW === v}">${t}</button>`).join("")}</div>`;
 }
 const HDET = [["listNo","No."],["pid","Patient ID"],["name","Name (Arabic)"],["nameEn","Name (English)"],["sex","Type / Sex"],["breed","Breed"],["born","Born"],["age","Age"],
   ["weightKg","Body weight"],["heightCm","Height"],["bcs","Body condition score"],["feedStatus","Feeding status"],["workStatus","Job Status"],["syce","Syce Name"],
@@ -6585,6 +6692,7 @@ function renderHorses(main){
   const all = (S.horses || []).slice().sort((a,b) => ((parseFloat(a.listNo) || 1e9) - (parseFloat(b.listNo) || 1e9)) || String(a.name||"").localeCompare(String(b.name||"")));
   const nList = all.filter(h => h.listNo).length, cnt = f => all.filter(f).length;
   if (HVIEW === "summary") return renderHorseSummary(main, all);
+  if (HVIEW === "qr") return renderHorseQr(main, all);
   main.innerHTML = `<div class="tiles"><div class="tile"><div class="n">${all.length}</div><div class="l">Horses</div></div>
     <div class="tile"><div class="n" style="color:var(--ok)">${cnt(h => horseSvc(h) === "Service age")}</div><div class="l">Service age (5–15)</div></div>
     <div class="tile"><div class="n" style="color:var(--warn)">${cnt(h => horseSvc(h).startsWith("Below"))}</div><div class="l">Young (&lt;5)</div></div>
@@ -7687,7 +7795,8 @@ window.LANG_CFG = {def:"en", pickEn:false, skip:"script,style,textarea,input,sel
   Object.assign(D, {"Quick links": "روابط سريعة", "At a Glance": "نظرة سريعة", "Horses": "الخيل", "Treatment": "العلاج", "Preventive care": "الرعاية الوقائية", "Stable management": "إدارة الإسطبل", "Settings & tools": "الإعدادات والأدوات", "Alerts": "تنبيهات", "Today": "اليوم", "✔ Everything is up to date – no alerts.": "✔ كل شيء محدّث – لا توجد تنبيهات.", "Vaccination – *: *": "تطعيم – *: *", "Deworming – *: *": "ديدان – *: *", "Horse List & summary": "كشف الخيل والملخص"}); // Home: at a glance, ticker
   Object.assign(D, {"Good morning": "صباح الخير", "Good afternoon": "مساء الخير", "Good evening": "مساء الخير", "Equine veterinary care desk – prescriptions, horse records, vaccination, feeding, breeding and stock in one place.": "مكتب الرعاية البيطرية للخيل – الوصفات وسجلات الخيل والتطعيم والتغذية والتناسل والمخزون في مكان واحد.", "New prescription": "وصفة جديدة", "Horses Data": "بيانات الخيل", "Notifications": "التنبيهات", "Find a horse – name (Arabic / English), ID or No.": "ابحث عن حصان – الاسم (عربي / إنجليزي) أو الرقم", "Horses": "الخيل", "Prescriptions & visits": "الوصفات والزيارات", "Examination sheets": "أوراق الفحص", "Alerts to check": "تنبيهات للمراجعة", "Menu": "القائمة", "What would you like to do?": "ماذا تريد أن تفعل؟", "Write a prescription – doses worked out for you": "اكتب وصفة – تحسب الجرعات تلقائياً", "Every horse with photo and details": "كل حصان بصورته وبياناته", "All visits, sheets and records": "كل الزيارات والأوراق والسجلات", "The full examination file of a horse": "ملف الفحص الكامل للحصان", "Medicine, feed, vaccination and deworming alerts": "تنبيهات الأدوية والأعلاف والتطعيم والديدان", "Next due date for every horse": "موعد الاستحقاق التالي لكل حصان", "Rations, feed and hay store": "العلائق ومخزن الأعلاف والدريس", "Mare and stallion check-ups": "فحوصات الأفراس والفحول", "Medicines and supplies balance": "رصيد الأدوية والمستلزمات", "Your medicine and dose list": "قائمة الأدوية والجرعات", "Clinic notes and reminders": "ملاحظات وتذكيرات العيادة", "Find any record and edit it": "ابحث عن أي سجل وعدّله", "Disease notes and treatments": "ملاحظات الأمراض وعلاجها", "Clinic name, lists and backup": "اسم العيادة والقوائم والنسخ الاحتياطي", "Install the clinic app on this phone": "ثبّت تطبيق العيادة على هذا الهاتف", "# horses": "# حصان", "# records": "# سجل", "# sheets": "# ورقة", "# alerts": "# تنبيه", "# due": "# مستحق", "# low": "# منخفض", "# check-ups": "# فحص", "# short": "# ناقص", "# medicines": "# دواء", "# open": "# مفتوحة", "# diseases": "# مرض", "Latest": "الأحدث", "Recent prescriptions": "أحدث الوصفات", "All history →": "كل السجل ←", "Coming up": "قريباً", "Vaccination & deworming due": "التطعيم والديدان المستحقة", "All due dates →": "كل المواعيد ←", "No prescriptions yet.": "لا توجد وصفات بعد.", "Nothing due in the next days. ✔": "لا شيء مستحق في الأيام القادمة. ✔", "Vaccination": "التطعيم", "Deworming": "الديدان", "No horse found for “*”.": "لم يتم العثور على حصان لـ “*”.", "Search everything for “*”": "ابحث في كل شيء عن “*”", "Home": "الرئيسية"}); // Home page
   Object.assign(D, {"Full table": "الجدول الكامل", "Summary by Category": "ملخص حسب الفئة", "Horse card": "بطاقة الحصان", "Photo / crop": "صورة / قص", "Rotate": "تدوير", "Retake": "إعادة التصوير", "Choose another": "اختيار صورة أخرى", "Crop / rotate": "قص / تدوير", "Retake photo": "إعادة التصوير", "Crop photo": "قص الصورة", "Take photo": "التقاط صورة", "# horse name(s) in your records are not linked to Horses Data yet": "# اسم حصان في سجلاتك غير مربوط ببيانات الخيل بعد", "Link History names to Horses Data": "ربط أسماء السجل ببيانات الخيل", "Add to Home Screen": "إضافة للشاشة الرئيسية"});
-  Object.assign(D, {"🐴 Horses": "🐴 الخيل", "▦ Full table": "▦ الجدول الكامل", "📊 Summary by Category": "📊 ملخص حسب الفئة", "Tap a photo or a name to show that horse's details.": "اضغط على الصورة أو الاسم لعرض بيانات الحصان.", "Summary by": "ملخص حسب", "Name and all data": "الاسم وكل البيانات", "By sex": "حسب الجنس", "By breed": "حسب السلالة", "By source": "حسب المصدر", "By age": "حسب العمر", "By category / purpose": "حسب الفئة / الاستخدام", "By service": "حسب الخدمة", "By feeding status": "حسب الحالة الغذائية", "By status of horse": "حسب حالة الحصان", "By working status": "حسب حالة العمل", "By color": "حسب اللون", "By body condition score": "حسب درجة حالة الجسم", "By sire": "حسب الأب", "By dam": "حسب الأم", "By *": "حسب *", "Vaccinated": "مطعّم", "Due vaccine": "تطعيم مستحق", "Non vaccinated": "غير مطعّم", "Dewormed": "مُعالج من الديدان", "Due deworming": "علاج ديدان مستحق", "Non dewormed": "غير مُعالج من الديدان", "Status of horse": "حالة الحصان", "Working status": "حالة العمل", "Sire": "الأب", "Dam": "الأم", "Sire (optional)": "الأب (اختياري)", "Dam (optional)": "الأم (اختياري)", "Hoof and shoeing": "الحوافر والتحذية", "Hoof & shoeing": "الحوافر والتحذية", "Names": "الأسماء", "Not saved": "غير محفوظ", "Next / due": "التالي / المستحق", "No horses in this list.": "لا توجد خيل في هذه القائمة.", "# group(s) · # horses": "# مجموعة · # حصان", "Tap a name to open that horse.": "اضغط على الاسم لفتح الحصان.", "Taken from the Vaccination & deworming records; due = due within # days or past due.": "مأخوذ من سجلات التطعيم والديدان؛ مستحق = خلال # يوماً أو فات موعده.", "Other spellings": "تهجئات أخرى", "Markings": "العلامات", "🐴 Horse card": "🐴 بطاقة الحصان", "📷 Photo / crop": "📷 صورة / قص", "Foal (under 1 y)": "مهر (أقل من سنة)", "1–4 y": "1–4 سنوات", "5–10 y": "5–10 سنوات", "11–15 y": "11–15 سنة", "16–20 y": "16–20 سنة", "Over 20 y": "أكثر من 20 سنة", "No horses yet – press + Add horse.": "لا توجد خيل بعد – اضغط + إضافة حصان.", "No horses found.": "لم يتم العثور على خيل.", "✂ Crop photo": "✂ قص الصورة", "Drag the frame to move it, drag a corner to resize, then press Save.": "اسحب الإطار لتحريكه واسحب الزاوية لتغيير حجمه، ثم اضغط حفظ.", "Free": "حر", "↻ Rotate": "↻ تدوير", "Whole photo": "الصورة كاملة", "📷 Retake": "📷 إعادة التصوير", "🖼 Choose another": "🖼 اختيار صورة أخرى", "✔ Save": "✔ حفظ", "📷 Retake photo": "📷 إعادة التصوير", "📷 Take photo": "📷 التقاط صورة", "✂ Crop / rotate": "✂ قص / تدوير", "🔗 # horse name(s) in your records are not linked to Horses Data yet": "🔗 # اسم حصان في سجلاتك غير مربوط ببيانات الخيل بعد", "Link them so their history, prescriptions and Examination Sheets show under the right horse.": "اربطها حتى يظهر سجلها ووصفاتها وأوراق فحصها تحت الحصان الصحيح.", "Link names": "ربط الأسماء", "🔗 Link History names to Horses Data": "🔗 ربط أسماء السجل ببيانات الخيل", "These names are used in prescriptions, vaccination records or Examination Sheets but match no horse in Horses Data.": "هذه الأسماء مستخدمة في الوصفات أو سجلات التطعيم أو أوراق الفحص لكنها لا تطابق أي حصان في بيانات الخيل.", "Link = the name is saved as another spelling (alias) of that horse, so all its old records show with it – nothing in the old records is changed. + New horse = add it to Horses Data, filled from its latest record.": "ربط = يحفظ الاسم كتهجئة أخرى لذلك الحصان فتظهر كل سجلاته القديمة معه – لا يتغير شيء في السجلات القديمة. + حصان جديد = إضافته إلى بيانات الخيل معبأً من آخر سجل له.", "Latest record": "آخر سجل", "+ New horse": "+ حصان جديد", "suggested": "مقترح", "Link all # suggested": "ربط كل المقترحات (#)", "Check the suggestions first.": "راجع المقترحات أولاً.", "vaccination / sheet only": "تطعيم / ورقة فحص فقط", "All names in your records are linked to Horses Data. ✔": "كل الأسماء في سجلاتك مربوطة ببيانات الخيل. ✔", "📲 Install App / تثبيت التطبيق": "📲 تثبيت التطبيق"}); // Horses Data list / summary, photo crop, History name links
+  Object.assign(D, {"🐴 Horses": "🐴 الخيل", "▦ Full table": "▦ الجدول الكامل", "📊 Summary by Category": "📊 ملخص حسب الفئة", "Tap a photo or a name to show that horse's details.": "اضغط على الصورة أو الاسم لعرض بيانات الحصان.", "Summary by": "ملخص حسب", "Name and all data": "الاسم وكل البيانات", "By sex": "حسب الجنس", "By breed": "حسب السلالة", "By source": "حسب المصدر", "By age": "حسب العمر", "By category / purpose": "حسب الفئة / الاستخدام", "By service": "حسب الخدمة", "By feeding status": "حسب الحالة الغذائية", "By status of horse": "حسب حالة الحصان", "By working status": "حسب حالة العمل", "By color": "حسب اللون", "By body condition score": "حسب درجة حالة الجسم", "By sire": "حسب الأب", "By dam": "حسب الأم", "By *": "حسب *", "Vaccinated": "مطعّم", "Due vaccine": "تطعيم مستحق", "Non vaccinated": "غير مطعّم", "Dewormed": "مُعالج من الديدان", "Due deworming": "علاج ديدان مستحق", "Non dewormed": "غير مُعالج من الديدان", "Status of horse": "حالة الحصان", "Working status": "حالة العمل", "Sire": "الأب", "Dam": "الأم", "Sire (optional)": "الأب (اختياري)", "Dam (optional)": "الأم (اختياري)", "Hoof and shoeing": "الحوافر والتحذية", "Hoof & shoeing": "الحوافر والتحذية", "Names": "الأسماء", "Not saved": "غير محفوظ", "Next / due": "التالي / المستحق", "No horses in this list.": "لا توجد خيل في هذه القائمة.", "# group(s) · # horses": "# مجموعة · # حصان", "Tap a name to open that horse.": "اضغط على الاسم لفتح الحصان.", "Taken from the Vaccination & deworming records; due = due within # days or past due.": "مأخوذ من سجلات التطعيم والديدان؛ مستحق = خلال # يوماً أو فات موعده.", "Other spellings": "تهجئات أخرى", "Markings": "العلامات", "🐴 Horse card": "🐴 بطاقة الحصان", "📷 Photo / crop": "📷 صورة / قص", "Foal (under 1 y)": "مهر (أقل من سنة)", "1–4 y": "1–4 سنوات", "5–10 y": "5–10 سنوات", "11–15 y": "11–15 سنة", "16–20 y": "16–20 سنة", "Over 20 y": "أكثر من 20 سنة", "No horses yet – press + Add horse.": "لا توجد خيل بعد – اضغط + إضافة حصان.", "No horses found.": "لم يتم العثور على خيل.", "✂ Crop photo": "✂ قص الصورة", "Drag the frame to move it, drag a corner to resize, then press Save.": "اسحب الإطار لتحريكه واسحب الزاوية لتغيير حجمه، ثم اضغط حفظ.", "Free": "حر", "↻ Rotate": "↻ تدوير", "Whole photo": "الصورة كاملة", "📷 Retake": "📷 إعادة التصوير", "🖼 Choose another": "🖼 اختيار صورة أخرى", "✔ Save": "✔ حفظ", "📷 Retake photo": "📷 إعادة التصوير", "📷 Take photo": "📷 التقاط صورة", "✂ Crop / rotate": "✂ قص / تدوير", "🔗 # horse name(s) in your records are not linked to Horses Data yet": "🔗 # اسم حصان في سجلاتك غير مربوط ببيانات الخيل بعد", "Link them so their history, prescriptions and Examination Sheets show under the right horse.": "اربطها حتى يظهر سجلها ووصفاتها وأوراق فحصها تحت الحصان الصحيح.", "Link names": "ربط الأسماء", "🔗 Link History names to Horses Data": "🔗 ربط أسماء السجل ببيانات الخيل", "These names are used in prescriptions, vaccination records or Examination Sheets but match no horse in Horses Data.": "هذه الأسماء مستخدمة في الوصفات أو سجلات التطعيم أو أوراق الفحص لكنها لا تطابق أي حصان في بيانات الخيل.", "Link = the name is saved as another spelling (alias) of that horse, so all its old records show with it – nothing in the old records is changed. + New horse = add it to Horses Data, filled from its latest record.": "ربط = يحفظ الاسم كتهجئة أخرى لذلك الحصان فتظهر كل سجلاته القديمة معه – لا يتغير شيء في السجلات القديمة. + حصان جديد = إضافته إلى بيانات الخيل معبأً من آخر سجل له.", "Latest record": "آخر سجل", "+ New horse": "+ حصان جديد", "suggested": "مقترح", "Link all # suggested": "ربط كل المقترحات (#)", "Check the suggestions first.": "راجع المقترحات أولاً.", "vaccination / sheet only": "تطعيم / ورقة فحص فقط", "All names in your records are linked to Horses Data. ✔": "كل الأسماء في سجلاتك مربوطة ببيانات الخيل. ✔", "📲 Install App / تثبيت التطبيق": "📲 تثبيت التطبيق"}); // Horses Data list
+  Object.assign(D, {"▥ Barcode list": "▥ قائمة الباركود", "Barcode list": "قائمة الباركود", "🖨 Print barcodes": "🖨 طباعة الباركود", "Horse barcodes": "باركود الخيل", "Filter by name or ID…": "تصفية بالاسم أو الرقم…", "Scan with Google Lens / camera to see this horse card": "امسح بعدسة جوجل / الكاميرا لعرض بطاقة الحصان", "One barcode (QR) for each horse, by name. Scan it with Google Lens or the phone camera to read the horse card details; the link at the end opens the full horse card on this site (sign-in needed).": "باركود (QR) لكل حصان حسب الاسم. امسحه بعدسة جوجل أو كاميرا الهاتف لقراءة بيانات بطاقة الحصان؛ والرابط في آخره يفتح بطاقة الحصان كاملة في هذا الموقع (يلزم تسجيل الدخول).", "Open horse card": "فتح بطاقة الحصان"}); // horse barcodes / summary, photo crop, History name links
   const HAS_AR = /[؀-ۿ]/, LAT = /[A-Za-z]/;
   const SKIP = CFG.skip || "script,style,textarea,input,[contenteditable='true'],[data-notr],.ar";
   const ORIG = new WeakMap(), SHOWN = new WeakMap();
