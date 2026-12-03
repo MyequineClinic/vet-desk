@@ -7120,7 +7120,7 @@ function renderStock(main){
     <div class="tile"><div class="n">${linked}</div><div class="l">Linked to a medicine</div></div>
     <div class="tile"><div class="n" style="color:var(--bad)">${short}</div><div class="l">Short / reorder</div></div>
     <div class="tile"><div class="n" style="color:var(--warn)">${exp}</div><div class="l">Expired / expiring</div></div></div>
-  <div class="panel"><div class="row"><h2 style="margin:0">${stockG==="Medicine"?"Medicine stock":stockG==="nonmed"?"Equipment &amp; supplies":stockG==="all"?"All stock":esc(stockG)}</h2><span class="spacer"></span><button id="stUrg" class="${S.stock.some(x=>x.urgent)?"danger":""}">🚨 Urgently required (${S.stock.filter(x=>x.urgent).length})</button>${stockG==="Medicine"?'<button id="stMon">🖨 Monthly summary</button>':""}<button id="stDl">⬇ Download (preview)</button><button id="stDlOut">⬇ Out of stock list</button><button id="stDlLow">⬇ Running low / short</button><button id="stXlsx">⬇ Excel</button><button id="stCsv">⬇ CSV</button><button id="btnAddStock">+ Add item</button></div>
+  <div class="panel"><div class="row"><h2 style="margin:0">${stockG==="Medicine"?"Medicine stock":stockG==="nonmed"?"Equipment &amp; supplies":stockG==="all"?"All stock":esc(stockG)}</h2><span class="spacer"></span><button id="stUrg" class="${S.stock.some(x=>x.urgent)?"danger":""}">🚨 Urgently required (${S.stock.filter(x=>x.urgent).length})</button>${stockG==="Medicine"?'<button id="stMon">🖨 Monthly summary</button>':""}${stockG==="Medicine"||stockG==="all"?`<button id="stChkMed">💊 Check stock medicines (${stMedMissing().length})</button>`:""}<button id="stDl">⬇ Download (preview)</button><button id="stDlOut">⬇ Out of stock list</button><button id="stDlLow">⬇ Running low / short</button><button id="stXlsx">⬇ Excel</button><button id="stCsv">⬇ CSV</button><button id="btnAddStock">+ Add item</button></div>
     <p class="small muted">${stockG==="Medicine"?"Medicine stock – linked to Medicines, deducted automatically by saved prescriptions (ml ÷ pack ml).":"Equipment & supplies – use Receive / Use to keep balances."} Balances are in units (bottles / packs / items / kg). Saved prescriptions deduct automatically (ml ÷ pack ml) when the item is linked to a medicine and has a pack size. Use <b>Receive</b> for new stock and <b>Use</b> for anything issued outside a prescription.</p>
     <div class="row" style="margin-bottom:8px">${[["Medicine","Medicine stock"],["nonmed","Equipment & supplies"],...groups.filter(g=>!["Medicine",...ST_MERGED,...ST_HIDDEN].includes(g)).map(g=>[g,g]),["all","Everything"]].map(([g,t])=>`<button class="small ${g===stockG?"pri":""}" data-g="${esc(g)}">${esc(t)} (${g==="all"?all.length:all.filter(s=>g==="nonmed"?gOf(s)!=="Medicine":gOf(s)===g).length})</button>`).join("")}</div>
     <div class="row"><input id="sq" placeholder="Search items…" value="${esc(stockQ)}" style="max-width:340px">
@@ -7164,6 +7164,7 @@ function renderStock(main){
   $("#btnAddStock").onclick = () => editStock(null);
   $("#stUrg").onclick = stUrgentList;
   const sm = $("#stMon"); if (sm) sm.onclick = stMonthly;
+  const scm = $("#stChkMed"); if (scm) scm.onclick = stCheckMeds;
   $("#stDlOut").onclick = () => stAvailDl(stockG === "Medicine" || stockG === "all" ? "outmed" : "outeq");
   $("#stDlLow").onclick = () => stAvailDl(stockG === "Medicine" ? "lowmed" : "loweq");
   $("#stDl").onclick = () => stAvailDl({Medicine:"med", nonmed:"eq", Farrier:"far", Grooming:"groom", Tack:"tack"}[stockG] || "med");
@@ -7171,6 +7172,43 @@ function renderStock(main){
   $("#stXlsx").onclick = () => saveFile(stName()+".xlsx", makeXlsx([{name:"Stock", rows:stockExportRows(STOCK_SHOWN)}]));
   $("#stCsv").onclick = () => saveFile(stName()+".csv", toCSV(stockExportRows(STOCK_SHOWN)));
   draw();
+}
+// Medicine stock items that cannot be found in "Medicines & doses" (not linked, or linked to a name that is not there)
+function stMedMissing(){
+  const names = new Set(S.meds.map(m => m.name));
+  return S.stock.filter(s => (s.group || (s.med ? "Medicine" : "")) === "Medicine" && (!s.med || !names.has(s.med)))
+    .sort((a,b) => (a.item||"").localeCompare(b.item||""))
+    .map(s => { const nm = (s.med || s.item || "").trim();
+      const same = !s.med ? S.meds.find(m => (m.name||"").trim().toLowerCase() === nm.toLowerCase()) : null;
+      return {s, name: same ? same.name : nm, link: !!same}; });
+}
+function stCheckMeds(){
+  const miss = stMedMissing();
+  const types = L().drugTypes || [];
+  modal(`<h2>Check stock medicines</h2>
+   ${miss.length ? `<p class="small muted">These medicine stock items cannot be found while writing a prescription. Tick the ones to add to "Medicines &amp; doses". They are added without a dose – enter the dose there afterwards. Nothing else is changed.</p>
+   <div class="row" style="margin-bottom:6px"><button class="small" data-act="all">Select all</button><button class="small" data-act="none">Select none</button></div>
+   <div class="tbl"><table><thead><tr><th></th><th>Stock item</th><th>What will happen</th><th>Category (for prescription)</th></tr></thead><tbody>
+   ${miss.map((x,i) => `<tr><td><input type="checkbox" data-cm="${i}" checked></td><td><b>${esc(x.s.item)}</b>${x.s.desc?`<div class="small muted">${esc(x.s.desc)}</div>`:""}</td>
+     <td class="small">${x.link ? `Link to existing medicine <b>${esc(x.name)}</b>` : `Add new medicine <b>${esc(x.name)}</b>`}</td>
+     <td>${x.link ? '<span class="muted">–</span>' : `<select data-ct="${i}">${opts(types, "")}</select>`}</td></tr>`).join("")}
+   </tbody></table></div>` : `<p>✅ All medicine stock items are already in "Medicines &amp; doses" – you can find every one of them while writing a prescription.</p>`}
+   <div class="row" style="margin-top:12px"><span class="spacer"></span><button data-act="close">Close</button>${miss.length?'<button class="pri" data-act="add">Add selected</button>':""}</div>`, async (act, close) => {
+    if (act === "close") return close();
+    if (act === "all" || act === "none") { document.querySelectorAll("[data-cm]").forEach(c => c.checked = act === "all"); return; }
+    if (act !== "add") return;
+    const pick = miss.map((x,i) => { const c = document.querySelector(`[data-cm="${i}"]`), t = document.querySelector(`[data-ct="${i}"]`); return c && c.checked ? Object.assign({}, x, {type: t ? t.value : ""}) : null; }).filter(Boolean);
+    if (!pick.length) { toast("Tick at least one item."); return; }
+    let added = 0, linked = 0; const made = new Set();
+    for (const x of pick) {
+      if (!x.link && !made.has(x.name.toLowerCase()) && !S.meds.some(m => (m.name||"").trim().toLowerCase() === x.name.toLowerCase())) {
+        await W(() => db.collection("meds").add({name:x.name, type:x.type, composition:x.s.desc||"", function:"", indication:"", route:"", conc:null, aBasis:"mg/kg", aDose:null, fBasis:"", fDose:null, freq:"OD", days:null, preg:"Check", pmin:null, pmax:null, fpmin:null, fpmax:null, source:"", contra:"", note:"Added automatically from Stock – enter the dose"}));
+        made.add(x.name.toLowerCase()); added++;
+      } else linked++;
+      if (x.s.med !== x.name) await W(() => db.doc("stock/" + x.s._id).update({med:x.name}));
+    }
+    close(); toast(`Done: ${added} medicine(s) added${linked?`, ${linked} linked to an existing medicine`:""}. Enter the doses in Medicines & doses.`);
+  });
 }
 // little dropdown on the row: pick the balance unit or the amount unit, saved at once
 function stUnitPick(btn, f){
@@ -7303,6 +7341,7 @@ function editStock(id){
    <label>Balance unit<select id="es_unit">${opts(stUnitsFor(s), s.unit || "")}</select></label>
    <div><span class="lbl">Amount per ${esc((s.unit||"unit").toLowerCase())} (mg / gm / ml / L / Kg / no)</span><div class="row" style="gap:6px;flex-wrap:nowrap"><input id="es_amt" type="number" step="any" value="${esc(stAmt(s).a??"")}" style="flex:2"><select id="es_amtU" data-noother style="flex:1">${ST_AMTU.map(x=>`<option${x===(stAmt(s).u||"ml")?" selected":""}>${x}</option>`).join("")}</select></div><span class="small muted" style="text-transform:none;letter-spacing:0;font-weight:400">ml or L = automatic deduction by prescriptions</span></div>
    <label>Composition – from linked medicine<select id="es_med"><option value=""></option>${meds.map(n=>`<option${n===s.med?" selected":""}>${esc(n)}</option>`).join("")}</select></label>
+   <label id="es_mtypeW" style="grid-column:1/-1">Medicine category (for prescription)<select id="es_mtype">${opts(L().drugTypes||[], "")}</select><span class="small muted" style="text-transform:none;letter-spacing:0;font-weight:400">A medicine not yet in "Medicines &amp; doses" is added there automatically when you save, so you can find it while writing a prescription. Enter its dose there afterwards.</span></label>
    <label>Balance (units)${id?" – use Receive/Use for normal changes":""}<input id="es_bal" type="number" step="any" value="${esc(s.balance??"")}"></label>
    <label>Reorder level<input id="es_reo" type="number" step="any" value="${esc(s.reorder??"")}"></label>
    <label>Collection date<input id="es_coll" value="${esc(s.coll||"")}"></label><label>Expiry date<input id="es_exp" type="date" value="${esc(s.exp||"")}"></label>
@@ -7312,12 +7351,21 @@ function editStock(id){
     if (act==="del") return confirmBox("Delete this stock item?", async()=>{ await W(()=>db.doc("stock/"+id).delete()); close(); });
     const data = {item:$("#es_item").value.trim(), group:$("#es_group").value, desc:$("#es_desc").value, size:$("#es_size").value, unit:$("#es_unit").value, amt:N($("#es_amt").value), amtU:$("#es_amtU").value, med:$("#es_med").value, balance:N($("#es_bal").value), reorder:N($("#es_reo").value), coll:$("#es_coll").value, exp:$("#es_exp").value, rmk:$("#es_rmk").value};
     if (!data.item) { toast("Item name is needed."); return; }
+    let medAdded = "";
+    if (data.group === "Medicine" && !data.med) {
+      const same = S.meds.find(m => (m.name||"").trim().toLowerCase() === data.item.toLowerCase());
+      if (same) data.med = same.name;
+      else { const mt = $("#es_mtype") ? $("#es_mtype").value : "";
+        await W(()=>db.collection("meds").add({name:data.item, type:mt, composition:data.desc||"", function:"", indication:"", route:"", conc:null, aBasis:"mg/kg", aDose:null, fBasis:"", fDose:null, freq:"OD", days:null, preg:"Check", pmin:null, pmax:null, fpmin:null, fpmax:null, source:"", contra:"", note:"Added automatically from Stock – enter the dose"}));
+        data.med = data.item; medAdded = data.item; }
+    }
     data.pack = data.amt === null ? null : data.amtU === "ml" ? data.amt : data.amtU === "L" ? data.amt * 1000 : null;
     if (id) { const old = N(s.balance); await W(()=>db.doc("stock/"+id).update(data));
       if (old !== data.balance) await W(()=>db.collection("moves").add({date:today(), stockId:id, item:data.item, qty:+(((data.balance||0)-(old||0))).toFixed(2), kind:"Adjust", note:"Balance edited", at:new Date().toISOString()})); }
     else await W(()=>db.collection("stock").add(data));
-    close(); toast("Saved.");
+    close(); toast(medAdded ? `Saved. "${medAdded}" was also added to Medicines & doses – enter its dose there.` : "Saved.");
   });  { const g = $("#es_group"), u = $("#es_unit"); if (g && u) g.addEventListener("change", () => { const cur = u.value; u.innerHTML = opts(stUnitsFor({group:g.value}), cur); }); }
+  { const g = $("#es_group"), lm = $("#es_med"), w = $("#es_mtypeW"); const sync = () => { if (w) w.style.display = (g && g.value === "Medicine" && lm && !lm.value) ? "" : "none"; }; if (g) g.addEventListener("change", sync); if (lm) lm.addEventListener("change", sync); sync(); }
 }
 async function stockHistory(id){
   const s = S.stock.find(x=>x._id===id); if(!s) return;
@@ -7870,6 +7918,8 @@ window.LANG_CFG = {def:"en", pickEn:false, skip:"script,style,textarea,input,sel
   Object.assign(D, {"⬇ Out of stock list":"⬇ قائمة النافد","Out of stock – Medicine":"نافد – الأدوية","Out of stock – Equipment & Supplies":"نافد – المعدات واللوازم","➖ Minimize the bell":"➖ تصغير الجرس","Show the notification bell":"إظهار جرس التنبيهات"});
   Object.assign(D, {"BCS (1–9)":"حالة الجسم (1–9)"});
   Object.assign(D, {"Category (optional)":"الفئة (اختياري)"});
+  Object.assign(D, {"Check stock medicines":"فحص أدوية المخزون","💊 Check stock medicines (#)":"💊 فحص أدوية المخزون (#)","Stock item":"صنف المخزون","What will happen":"ما الذي سيحدث","Category (for prescription)":"الفئة (للوصفة)","Select all":"تحديد الكل","Select none":"إلغاء التحديد","Add selected":"إضافة المحدد","Close":"إغلاق","Link to existing medicine":"ربط بدواء موجود","Add new medicine":"إضافة دواء جديد"});
+  Object.assign(D, {"Medicine category (for prescription)":"فئة الدواء (للوصفة)","A medicine not yet in \"Medicines & doses\" is added there automatically when you save, so you can find it while writing a prescription. Enter its dose there afterwards.":"يُضاف الدواء غير الموجود في \"الأدوية والجرعات\" تلقائياً عند الحفظ، لتجده أثناء كتابة الوصفة. أدخل جرعته هناك بعد ذلك."});
   Object.assign(D, {"Urgently required – Medicine":"مطلوب عاجلاً – الأدوية","Urgently required – Equipment & Supplies":"مطلوب عاجلاً – المعدات واللوازم","Urgently required – All items":"مطلوب عاجلاً – كل الأصناف","Running low / short – Medicine":"على وشك النفاد / ناقص – الأدوية","Running low / short – Equipment & Supplies":"على وشك النفاد / ناقص – المعدات واللوازم","⬇ Running low / short":"⬇ على وشك النفاد / ناقص","🚨 Urgently required (Stock)":"🚨 مطلوب عاجلاً (المخزون)","⬇ Medicine list":"⬇ قائمة الأدوية","⬇ Equipment list":"⬇ قائمة المعدات","🚨 Urgent list – share / download":"🚨 قائمة العاجل – مشاركة / تنزيل"});
   Object.assign(D, {"Amount (mg / gm / ml / L / Kg / no)":"الكمية (ملغ / غم / مل / لتر / كغ / عدد)"});
   Object.assign(D, {"Powder":"بودرة","Balance (bottle / vial / amp / pack / powder)":"الرصيد (زجاجة / فيال / أمبول / عبوة / بودرة)"});
