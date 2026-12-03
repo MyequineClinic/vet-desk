@@ -3813,7 +3813,7 @@ function bindPicker(id, getItems, infoFn, onPick){
   const show = (v) => { info.innerHTML = v ? infoFn(v) : '<span class="muted">Point at an item to see details.</span>'; };
   const draw = () => {
     const q = inp.value === orig ? "" : inp.value.trim().toLowerCase();
-    items = getItems().filter(it => !q || (it.label + " " + (it.sub||"")).toLowerCase().includes(q)).slice(0, 300);
+    items = getItems(q).filter(it => !q || (it.label + " " + (it.sub||"")).toLowerCase().includes(q)).slice(0, 300);
     list.innerHTML = items.map((it, k) => `<div class="pick-item${k===hi?" on":""}" data-k="${k}">${esc(it.label)}${it.sub?`<small>${esc(it.sub)}</small>`:""}</div>`).join("") || '<div class="pick-item muted">Nothing found</div>';
     list.querySelectorAll("[data-k]").forEach(el => {
       el.addEventListener("mouseenter", () => { hi = +el.dataset.k; list.querySelectorAll(".pick-item").forEach(x=>x.classList.remove("on")); el.classList.add("on"); show(items[hi].value); });
@@ -3888,8 +3888,8 @@ function drawLines(){
     const val = (k, d) => (ov[k] !== undefined && ov[k] !== "") ? ov[k] : (d ?? "");
     return `<div class="line" id="ln${i}">
       <div class="grid g4">
-        <label>Category<select data-i="${i}" data-k="cat">${opts(cats, ln.cat)}</select></label>
-        <div><span class="lbl">Medicine (stock)</span>${pickerHTML("pm"+i, ln.med, "Type or pick a medicine…")}</div>
+        <div><span class="lbl">Medicine (stock)</span>${pickerHTML("pm"+i, ln.med, "Type medicine name (any category)…")}</div>
+        <label>Category (optional)<select data-i="${i}" data-k="cat">${opts(cats, ln.cat)}</select></label>
         <label style="grid-column:span 2">Dose option / indication<select data-i="${i}" data-k="opt"><option value="">${ln.med?"Default for this patient type":""}</option>${dopts.map(o=>`<option value="${esc(o.key)}"${o.key===ln.opt?" selected":""}>${esc(o.label.split(" – ")[0])}</option>`).join("")}</select></label>
       </div>
       ${ln.med ? `<div class="grid g6" style="margin-top:8px">
@@ -3908,7 +3908,7 @@ function drawLines(){
     const ln = RX.lines[+el.dataset.i], k = el.dataset.k;
     ln[k] = el.value;
     if (k === "cat") { ln.med = ""; ln.opt = ""; }
-    if (k === "med") { ln.opt = ""; ln.ov = {}; const m = medByName(ln.med); if (m && !ln.cat) ln.cat = m.type; }
+    if (k === "med") { ln.opt = ""; ln.ov = {}; const m = medByName(ln.med); if (m && (!ln.cat || m.type !== ln.cat)) ln.cat = m.type || ""; }
     if (k === "opt") ln.ov = {};
     saveDraft();
     if (k === "cat" || k === "med" || k === "opt") drawLines();
@@ -3917,9 +3917,9 @@ function drawLines(){
   box.querySelectorAll("[data-o]").forEach(el => el.addEventListener(el.tagName==="SELECT"?"change":"input", () => {
     const ln = RX.lines[+el.dataset.i]; ln.ov = ln.ov || {}; ln.ov[el.dataset.o] = el.value; saveDraft(); refreshRxCalc(); }));
   RX.lines.forEach((ln, i) => bindPicker("pm"+i,
-    () => S.meds.filter(m => !ln.cat || m.type === ln.cat).sort((a,b)=>a.name.localeCompare(b.name)).map(m => ({label:m.name, sub:`${m.type||""} · ${stockTxt(m.name)}`, value:m.name})),
+    q => S.meds.filter(m => q || !ln.cat || m.type === ln.cat).sort((a,b)=>((ln.cat && a.type!==ln.cat)-(ln.cat && b.type!==ln.cat)) || a.name.localeCompare(b.name)).map(m => ({label:m.name, sub:`${m.type||""} · ${stockTxt(m.name)}`, value:m.name})),
     medInfoHTML,
-    v => { ln.med = v; ln.opt = ""; ln.ov = {}; const m = medByName(v); if (m && !ln.cat) ln.cat = m.type; saveDraft(); drawLines(); refreshRxCalc(); }));
+    v => { ln.med = v; ln.opt = ""; ln.ov = {}; const m = medByName(v); if (m && (!ln.cat || m.type !== ln.cat)) ln.cat = m.type || ""; saveDraft(); drawLines(); refreshRxCalc(); }));
   box.querySelectorAll("[data-reset]").forEach(b => b.onclick = e => { e.preventDefault(); RX.lines[+b.dataset.reset].ov = {}; saveDraft(); drawLines(); refreshRxCalc(); });
   box.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { RX.lines.splice(+b.dataset.del,1); if(!RX.lines.length) RX.lines.push({cat:"",med:"",opt:"",ov:{},instr:""}); saveDraft(); drawLines(); refreshRxCalc(); });
 }
@@ -7869,6 +7869,7 @@ window.LANG_CFG = {def:"en", pickEn:false, skip:"script,style,textarea,input,sel
   Object.assign(D, {"No match found in Horses Data for":"لا يوجد تطابق في بيانات الخيل لـ"});
   Object.assign(D, {"⬇ Out of stock list":"⬇ قائمة النافد","Out of stock – Medicine":"نافد – الأدوية","Out of stock – Equipment & Supplies":"نافد – المعدات واللوازم","➖ Minimize the bell":"➖ تصغير الجرس","Show the notification bell":"إظهار جرس التنبيهات"});
   Object.assign(D, {"BCS (1–9)":"حالة الجسم (1–9)"});
+  Object.assign(D, {"Category (optional)":"الفئة (اختياري)"});
   Object.assign(D, {"Urgently required – Medicine":"مطلوب عاجلاً – الأدوية","Urgently required – Equipment & Supplies":"مطلوب عاجلاً – المعدات واللوازم","Urgently required – All items":"مطلوب عاجلاً – كل الأصناف","Running low / short – Medicine":"على وشك النفاد / ناقص – الأدوية","Running low / short – Equipment & Supplies":"على وشك النفاد / ناقص – المعدات واللوازم","⬇ Running low / short":"⬇ على وشك النفاد / ناقص","🚨 Urgently required (Stock)":"🚨 مطلوب عاجلاً (المخزون)","⬇ Medicine list":"⬇ قائمة الأدوية","⬇ Equipment list":"⬇ قائمة المعدات","🚨 Urgent list – share / download":"🚨 قائمة العاجل – مشاركة / تنزيل"});
   Object.assign(D, {"Amount (mg / gm / ml / L / Kg / no)":"الكمية (ملغ / غم / مل / لتر / كغ / عدد)"});
   Object.assign(D, {"Powder":"بودرة","Balance (bottle / vial / amp / pack / powder)":"الرصيد (زجاجة / فيال / أمبول / عبوة / بودرة)"});
