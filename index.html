@@ -5141,6 +5141,42 @@ async function stdCalSaveCfg(patch){ const d = JSON.parse(JSON.stringify(S.feedC
   Object.entries(patch || {}).forEach(([k, v]) => { if (v === null || v === undefined) delete d.settings[k]; else d.settings[k] = v; });
   await W(() => db.doc("config/feeding").set(Object.assign(d, {updatedAt:new Date().toISOString()}))); }
 document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-stdcal]")) stdCalOpen(); });
+/* v135: Competitions attended & results (saved in the horse record as "competitions"; past and future events) */
+const COMP_LEVELS = ["Local", "International"], COMP_TYPES = ["Show jumping", "Endurance", "Flat racing", "Dressage", "Eventing", "Arabian show / halter", "Polo", "Other"];
+const compList = h => (Array.isArray(h.competitions) ? h.competitions : []).slice().sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+function compSectionHTML(h){
+  const L0 = compList(h), t0 = today(), fut = L0.filter(c => c.date && c.date >= t0).sort((a, b) => a.date.localeCompare(b.date)), past = L0.filter(c => !c.date || c.date < t0);
+  const sum = [fut[0] ? `${T2("Next", "القادم")}: ${dshow(fut[0].date)} ${fut[0].venue || ""}` : "", past[0] ? `${T2("Last", "الأخير")}: ${dshow(past[0].date)} ${past[0].result || ""}` : ""].filter(Boolean).join(" · ");
+  const line = c => { const i = (h.competitions || []).indexOf(c), up = c.date && c.date >= t0;
+    return `<tr${up ? ' style="background:#eef6ff"' : ""}><td style="white-space:nowrap">${esc(dshow(c.date))}${up ? ` <span class="pill p-n">${esc(T2("Upcoming", "قادم"))}</span>` : ""}</td><td>${esc([c.level, c.type].filter(Boolean).join(" · "))}</td><td>${esc(c.venue || "")}</td><td><b>${esc(c.result || "")}</b></td><td>${esc(c.rider || "")}</td><td class="small muted">${esc(c.notes || "")}</td><td style="white-space:nowrap"><button class="small" data-act="cEdit:${i}">✎</button><button class="small danger" data-act="cDel:${i}">✕</button></td></tr>`; };
+  return `<details class="compbox" style="margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:6px 10px"${L0.length <= 3 ? " open" : ""}>
+    <summary style="cursor:pointer"><b>🏆 ${esc(T2("Competitions attended & results", "المسابقات والنتائج"))} (${L0.length})</b>${sum ? ` <span class="small muted">– ${esc(sum)}</span>` : ""}</summary>
+    ${L0.length ? `<div class="tbl" style="margin-top:6px;max-height:260px;overflow:auto"><table><thead><tr><th>${esc(T2("Date", "التاريخ"))}</th><th>${esc(T2("Event type", "نوع الحدث"))}</th><th>${esc(T2("Venue", "المكان"))}</th><th>${esc(T2("Result", "النتيجة"))}</th><th>${esc(T2("Rider", "الفارس"))}</th><th>${esc(T2("Notes", "ملاحظات"))}</th><th></th></tr></thead><tbody>${[...fut, ...past].map(line).join("")}</tbody></table></div>` : `<p class="small muted">${esc(T2("No competitions saved yet.", "لا توجد مسابقات محفوظة بعد."))}</p>`}
+    <div class="row" style="margin-top:6px"><button class="small pri" data-act="cAdd">+ ${esc(T2("Add competition / future event", "إضافة مسابقة / حدث قادم"))}</button></div></details>`;
+}
+function editComp(h, i, back){
+  const c = i === null ? {level:"Local", date:today(), rider:h.rider || ""} : Object.assign({}, h.competitions[i]);
+  const riders = [...new Set((S.horses || []).flatMap(x => [x.rider, ...(x.competitions || []).map(y => y.rider)]).filter(Boolean))].sort();
+  const venues = [...new Set((S.horses || []).flatMap(x => (x.competitions || []).map(y => y.venue)).filter(Boolean))].sort();
+  modal(`<h2>🏆 ${esc(T2(i === null ? "Add competition / event" : "Edit competition", i === null ? "إضافة مسابقة / حدث" : "تعديل المسابقة"))} – <span class="ar">${esc(h.name || h.nameEn || h.pid || "")}</span></h2>
+    <div class="grid g3"><label>${esc(T2("Level", "المستوى"))}<input id="cpLevel" list="dl_cpLevel" value="${esc(c.level || "")}"><datalist id="dl_cpLevel">${COMP_LEVELS.map(x => `<option>${esc(x)}</option>`).join("")}</datalist></label>
+      <label>${esc(T2("Event type", "نوع الحدث"))}<input id="cpType" list="dl_cpType" value="${esc(c.type || "")}" placeholder="e.g. Show jumping 1.20 m"><datalist id="dl_cpType">${COMP_TYPES.map(x => `<option>${esc(x)}</option>`).join("")}</datalist></label>
+      <label>${esc(T2("Date", "التاريخ"))}<input id="cpDate" type="date" value="${esc(c.date || "")}"></label>
+      <label>${esc(T2("Venue", "المكان"))}<input id="cpVenue" list="dl_cpVenue" value="${esc(c.venue || "")}"><datalist id="dl_cpVenue">${venues.map(x => `<option>${esc(x)}</option>`).join("")}</datalist></label>
+      <label>${esc(T2("Result", "النتيجة"))}<input id="cpResult" value="${esc(c.result || "")}" placeholder="e.g. 1st place, clear round, completed 120 km"></label>
+      <label>${esc(T2("Rider", "الفارس"))}<input id="cpRider" list="dl_cpRider" value="${esc(c.rider || "")}"><datalist id="dl_cpRider">${riders.map(x => `<option>${esc(x)}</option>`).join("")}</datalist></label>
+      <label style="grid-column:1/-1">${esc(T2("Notes", "ملاحظات"))}<input id="cpNotes" value="${esc(c.notes || "")}"></label></div>
+    <p class="small muted">${esc(T2("A future date is saved as an upcoming event – add the result after the event.", "التاريخ المستقبلي يحفظ كحدث قادم – أضف النتيجة بعد الحدث."))}</p>
+    <div class="row" style="margin-top:10px"><span class="spacer"></span><button data-act="cancel">${esc(T2("Cancel", "إلغاء"))}</button><button class="pri" data-act="save">${esc(T2("Save", "حفظ"))}</button></div>`, async (act, close) => {
+    const bg = [...document.querySelectorAll(".modal-bg")].pop(), v = q => (bg.querySelector(q).value || "").trim();
+    if (act === "cancel") { bg.remove(); return back && back(); }
+    if (act !== "save") return;
+    const o = {id:c.id || Date.now().toString(36), level:v("#cpLevel"), type:v("#cpType"), date:v("#cpDate"), venue:v("#cpVenue"), result:v("#cpResult"), rider:v("#cpRider"), notes:v("#cpNotes")};
+    if (!o.date && !o.venue && !o.type) { toast(T2("Add at least a date, event type or venue.", "أضف التاريخ أو نوع الحدث أو المكان على الأقل.")); return; }
+    const list = Array.isArray(h.competitions) ? h.competitions.slice() : []; if (i === null) list.push(o); else list[i] = o;
+    await saveHorseFields(h, {competitions:list}); h.competitions = list; toast(T2("Competition saved.", "تم حفظ المسابقة.")); bg.remove(); if (back) back();
+  });
+}
 function showHorseCard(id){
   const h = (S.horses || []).find(x => x._id === id); if (!h) return;
   const im = horseImg(id), mi = horseMarkImg(id), a = horseAge(h), mk = horseMarking(h), cap = horseCapName(h), HB = horseBwt(h);
@@ -5160,6 +5196,7 @@ function showHorseCard(id){
         ${mi ? `<img src="${esc(mi.data)}" alt="Marking" data-act="zoomm" style="max-width:100%;border-radius:6px;border:1px solid var(--line);cursor:zoom-in">` : ""}
         <div class="row" style="margin-top:6px"><button class="small" data-act="mark">${mi ? "Change marking photo" : "+ Marking photo / diagram"}</button></div></div>
     </div>
+    ${compSectionHTML(h)}
     <div class="row" style="margin-top:12px"><button data-act="photo">📷 ${im ? "Photo / caption" : "+ Photo"}</button>${im ? '<button data-act="dlinfo">⬇ Photo with info</button>' : ""}<button data-act="edit">Edit</button><button data-act="rec">Record</button><button data-act="hf">Examination Sheet</button><button data-act="rx">+ Rx</button><span class="spacer"></span><button class="pri" data-act="close">Close</button></div>`, async (act, close) => {
     const swap = f => { document.querySelectorAll(".modal-bg").forEach(x => x.remove()); f(); };
     if (act === "close") return close();
@@ -5172,6 +5209,11 @@ function showHorseCard(id){
     if (act === "rec") { close(); return openPatient(h.pid || "", h.name || h.nameEn || ""); }
     if (act === "hf") { location.href = hfLink(h.pid || "", h.name || h.nameEn || ""); return; }
     if (act === "rx") { close(); return startRxFor(h.pid || "", h.name || h.nameEn || ""); }
+    const reopen = () => { document.querySelectorAll(".modal-bg").forEach(x => x.remove()); showHorseCard(id); };
+    if (act === "cAdd") return editComp(h, null, reopen);
+    if (act.startsWith("cEdit:")) return editComp(h, +act.slice(6), reopen);
+    if (act.startsWith("cDel:")) { const i = +act.slice(5), c = (h.competitions || [])[i]; if (!c) return;
+      return confirmBox(T2("Delete this competition?", "حذف هذه المسابقة؟") + " " + [dshow(c.date), c.venue].filter(Boolean).join(" – "), async () => { const list = h.competitions.filter((x, k) => k !== i); await saveHorseFields(h, {competitions:list}); h.competitions = list; toast(T2("Deleted.", "تم الحذف.")); reopen(); }); }
   });
   { const bg = [...document.querySelectorAll(".modal-bg")].pop(), sel = bg && bg.querySelector("#hcBwtRem");
     if (sel) sel.onchange = async () => { await saveHorseFields(h, {bwtRemark:sel.value}); toast("Remarks on BWT saved."); };

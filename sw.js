@@ -1,7 +1,7 @@
 // My Equine Clinic – service worker
 // Network first: when online you always get the newest pages from GitHub;
 // the saved copy is used only when there is no connection.
-const CACHE = "vetdesk-v134";
+const CACHE = "vetdesk-v135";
 const CORE = ["./", "index.html", "horse-file.html", "manifest.json", "firebase-config.js", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "favicon-32.png"];
 // v128: the Firebase program files (and the Excel tool) come from Google / SheetJS, not GitHub. They are kept in this
 // cache too, so that with no internet the site can still start, sign you in from the saved login and show your saved data.
