@@ -2586,10 +2586,23 @@ function fdMealRows(){
     const items = stop ? [] : [...fdSplitHay(R.feeds, R), ...R.supps.map(x => Object.assign({grams:true}, x))].filter(x => x.used * 1000 >= 0.05);
     return {h, inp, plan, R, nd, stop, items}; });
 }
+/* v127: 3-meals output category – All horses / Without pony / Only pony / By name(s) (display filter only; no data changed) */
+let FD_MCAT = "all", FD_MNAMES = "";
+const FD_MCATS = [["all","All horses"],["nopony","Without pony"],["pony","Only pony"],["names","By name(s)"]];
+const fdRowPony = r => /Pony$/.test(bwtBreedType(r.inp.breed));
+const fdMNameList = () => FD_MNAMES.split(/[,،;\n]+/).map(x => hk(x.trim())).filter(Boolean);
+function fdMealCat(rows){
+  if (FD_MCAT === "nopony") return rows.filter(r => !fdRowPony(r));
+  if (FD_MCAT === "pony") return rows.filter(fdRowPony);
+  if (FD_MCAT === "names") { const L = fdMNameList(); if (!L.length) return [];
+    return rows.filter(r => L.some(t => [r.h.name, r.h.nameEn, r.h.pid].some(v => { const k = hk(v); return k && (k === t || k.includes(t)); }))); }
+  return rows;
+}
+const fdMealCatLabel = () => { const c = FD_MCATS.find(x => x[0] === FD_MCAT); return FD_MCAT === "names" ? T2("By name(s)", "حسب الاسم") + ": " + FD_MNAMES.trim() : T2(c[1], {all:"كل الخيل", nopony:"بدون البوني", pony:"البوني فقط"}[FD_MCAT]); };
 function fdMealsView(body){
-  const T = fdMealTimes(), rows = fdMealRows(), q = hk(FD_Q), shown = rows.filter(x => !q || [x.h.name, x.h.nameEn, x.h.pid, x.inp.status].some(v => hk(v).includes(q)));
+  const T = fdMealTimes(), rows = fdMealRows(), q = hk(FD_Q), shown = fdMealCat(rows).filter(x => !q || [x.h.name, x.h.nameEn, x.h.pid, x.inp.status].some(v => hk(v).includes(q)));
   const cell = (r, k) => r.items.map(x => `<div><span>${esc(x.name)}</span> <b>${fdAmt(x, k)}</b></div>`).join("");
-  body.innerHTML = `<div class="panel"><div class="row"><input id="fdQ" placeholder="Filter by name, ID or status…" value="${esc(FD_Q)}" style="max-width:260px"><span class="small muted">${shown.length} horse(s)</span><span class="spacer"></span>
+  body.innerHTML = `<div class="panel"><div class="row"><label class="bdchk">Output <select id="fdMCat" style="width:auto">${FD_MCATS.map(([k, l]) => `<option value="${k}"${k === FD_MCAT ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>${FD_MCAT === "names" ? `<input id="fdMNames" placeholder="Type one or more names or IDs, separated by commas" value="${esc(FD_MNAMES)}" style="max-width:340px">` : ""}<input id="fdQ" placeholder="Filter by name, ID or status…" value="${esc(FD_Q)}" style="max-width:260px"><span class="small muted">${shown.length} horse(s)</span><span class="spacer"></span>
       ${T.map((t, i) => `<label class="bdchk">Meal ${i + 1} <input type="time" data-mt="${i}" value="${esc(t)}" style="width:120px"></label>`).join("")}
       <button id="fdMealPrint">🖨 Print / PDF</button><button id="fdMealXlsx">⬇ Excel</button></div>
     <p class="small muted" style="margin:6px 0">Each horse's daily ration (its saved plan; blank = Settings default) divided into 3 equal meals. Body weight, height and feeding status are taken from saved data (Horses Data → Examination Sheet → prescription). Meal times are editable and saved for everyone. Red = concentrate per meal above the maximum.</p>
@@ -2598,8 +2611,10 @@ function fdMealsView(body){
       return `<tr><td>${esc(h.listNo || "")}</td><td><b class="ar">${esc(fdHName(h))}</b>${h.pid ? `<div class="small muted">ID ${esc(h.pid)}</div>` : ""}</td>
         <td class="small">${inp.bw === null ? "" : esc(fdF(inp.bw, 0)) + " kg"}${inp.height === null ? "" : " · " + esc(heightShow(inp.height))}${inp.status ? " · " + esc(inp.status) : ""}${r.nd.length ? `<div class="fdred">${esc(r.nd.join(", "))}: ${esc(FD_NOD)}</div>` : ""}</td>
         ${r.stop ? `<td colspan="4" class="small fdred">${r.nd.some(x => x !== "Height") ? esc(r.nd.filter(x => x !== "Height").join(", ")) + ": " + esc(FD_NOD) : "Add " + esc(R.missing.join(", "))}</td>`
-          : T.map(() => `<td class="small${over ? " fdred" : ""}">${cell(r, 1 / 3)}${over ? `<div>Concentrate ${fdF(cm, 2)} kg &gt; max ${fdF(R.maxMeal, 2)} kg</div>` : ""}</td>`).join("") + `<td class="small">${cell(r, 1)}<div class="muted">Total ${fdF(R.cmp.all.total, 2)} kg as fed</div></td>`}</tr>`; }).join("") || '<tr><td colspan="7" class="muted">No horses.</td></tr>'}</tbody></table></div></div>`;
+          : T.map(() => `<td class="small${over ? " fdred" : ""}">${cell(r, 1 / 3)}${over ? `<div>Concentrate ${fdF(cm, 2)} kg &gt; max ${fdF(R.maxMeal, 2)} kg</div>` : ""}</td>`).join("") + `<td class="small">${cell(r, 1)}<div class="muted">Total ${fdF(R.cmp.all.total, 2)} kg as fed</div></td>`}</tr>`; }).join("") || `<tr><td colspan="7" class="muted">${FD_MCAT === "names" && !fdMNameList().length ? "Type one or more horse names above." : "No horses."}</td></tr>`}</tbody></table></div></div>`;
   $("#fdQ").addEventListener("input", e => { FD_Q = e.target.value; const p = e.target.selectionStart; render(true); const n = $("#fdQ"); if (n) { n.focus(); n.setSelectionRange(p, p); } });
+  $("#fdMCat").onchange = e => { FD_MCAT = e.target.value; render(true); if (FD_MCAT === "names") { const n = $("#fdMNames"); if (n) n.focus(); } };
+  if ($("#fdMNames")) $("#fdMNames").addEventListener("input", e => { FD_MNAMES = e.target.value; const p = e.target.selectionStart; render(true); const n = $("#fdMNames"); if (n) { n.focus(); n.setSelectionRange(p, p); } });
   body.querySelectorAll("[data-mt]").forEach(el => el.onchange = async () => { const t = fdMealTimes(); t[+el.dataset.mt] = el.value || FD_MT0[+el.dataset.mt];
     await W(() => db.doc("config/feedMeals").set({times:t, updatedAt:new Date().toISOString()})); S.feedMeals = {times:t}; toast("Meal time saved."); render(true); });
   $("#fdMealPrint").onclick = () => fdMealPrint(shown);
@@ -2607,11 +2622,11 @@ function fdMealsView(body){
     shown.forEach(r => { const b = [r.h.listNo || "", r.h.pid || "", r.h.name || "", r.h.nameEn || "", r.inp.bw ?? "", r.inp.height ?? "", r.inp.status || "", r.nd.length ? r.nd.join(", ") + ": " + FD_NOD : ""];
       if (r.stop) out.push([...b, r.nd.some(x => x !== "Height") ? FD_NOD : "Add " + r.R.missing.join(", ")]);
       else r.items.forEach(x => { const g = x.grams || x.cat === "Supplement", f = g ? 1000 : 1, d = g ? 0 : 2; out.push([...b, x.name, ...T.map(() => +(x.used * f / 3).toFixed(d)), +(x.used * f).toFixed(d), g ? "g" : "kg"]); }); });
-    saveFile(`feeding_3_meals_${today()}.xlsx`, makeXlsx([{name:"3 meals", rows:out}])); };
+    saveFile(`feeding_3_meals_${FD_MCAT === "all" ? "" : FD_MCAT + "_"}${today()}.xlsx`, makeXlsx([{name:"3 meals", rows:out}])); };
 }
 function fdMealPrint(rows){
   const T = fdMealTimes(), c = (r, k) => r.items.map(x => `${esc(x.name)} <b>${fdAmt(x, k)}</b>`).join("<br>");
-  const inner = `<h1>Feeding – all horses, 3 meals</h1><p>${esc(dshow(today()))} · ${T.map((t, i) => `Meal ${i + 1}: ${esc(t)}`).join(" · ")}</p>
+  const inner = `<h1>Feeding – 3 meals</h1><p><b>${esc(fdMealCatLabel())}</b> · ${rows.length} ${T2("horse(s)", "حصان")} · ${esc(dshow(today()))} · ${T.map((t, i) => `Meal ${i + 1}: ${esc(t)}`).join(" · ")}</p>
     <table><thead><tr><th>No.</th><th>Horse</th><th>BWT · Height · Status</th>${T.map((t, i) => `<th>Meal ${i + 1} (${esc(t)})</th>`).join("")}<th>Daily total</th></tr></thead><tbody>
     ${rows.map(r => `<tr><td>${esc(r.h.listNo || "")}</td><td>${esc(fdHName(r.h))}${r.h.pid ? "<br>" + T2("ID", "رقم") + " " + esc(r.h.pid) : ""}</td><td>${r.inp.bw === null ? "" : esc(fdF(r.inp.bw, 0)) + " kg"}${r.inp.height === null ? "" : "<br>" + esc(heightShow(r.inp.height))}${r.inp.status ? "<br>" + esc(r.inp.status) : ""}${r.nd.length ? `<br><span style="color:#b00">${esc(r.nd.join(", "))}: ${esc(FD_NOD)}</span>` : ""}</td>
       ${r.stop ? `<td colspan="4" style="color:#b00">${r.nd.some(x => x !== "Height") ? esc(FD_NOD) : "Add " + esc(r.R.missing.join(", "))}</td>` : T.map(() => `<td>${c(r, 1 / 3)}</td>`).join("") + `<td>${c(r, 1)}</td>`}</tr>`).join("")}</tbody></table>
@@ -7377,6 +7392,144 @@ async function stockHistory(id){
    <div class="row" style="margin-top:12px"><span class="spacer"></span><button class="pri" data-act="close">Close</button></div>`, (a,close)=>close());
 }
 
+/* ---------------- v126: Horse Drug Safety (reference list – opened from Medicines & doses; does not change any saved data) ---------------- */
+const HDS = {
+ preg: {title:"Drugs in pregnant mares", head:["Level","Drug group","Examples","Risk / reason","Notes / alternative"], rows:[
+  ["Do not give","Prostaglandins","Dinoprost (Lutalyse), cloprostenol (Estrumate)","Luteolysis → abortion, especially early pregnancy","Only for deliberate termination"],
+  ["Do not give","Oxytocin","Oxytocin","Uterine contraction → abortion / premature delivery","Only for induction at term (≥330 days, criteria met)"],
+  ["Do not give","Prostaglandin analogue","Misoprostol","Highest-risk group (E): fetal risk outweighs benefit","Use omeprazole / sucralfate instead if needed"],
+  ["Do not give","Antifungal (oral)","Griseofulvin","Teratogenic; label says do not use in pregnant mares","Topical antifungals instead"],
+  ["Do not give","Organophosphates","Trichlorfon, dichlorvos, coumaphos (dewormers, sprays, dips)","Abortion risk and toxicity","Use ivermectin, moxidectin, pyrantel or fenbendazole"],
+  ["Do not give","Anabolic steroids / estrogens","Boldenone, nandrolone, estradiol","Disrupt pregnancy hormones",""],
+  ["Do not give","Azole antifungals (oral)","Ketoconazole, itraconazole, fluconazole","Teratogenic in lab animals",""],
+  ["Avoid","Tetracyclines","Oxytetracycline, doxycycline, minocycline","Damage fetal bone development","Only if the mare's life is at risk"],
+  ["Avoid","Corticosteroids","Dexamethasone, prednisolone, triamcinolone","May trigger labour; laminitis risk (esp. metabolic mares)","Joint injection lower risk; avoid most in late pregnancy"],
+  ["Avoid","Fluoroquinolones","Enrofloxacin, marbofloxacin","Fetal cartilage damage","Only if culture shows no alternative"],
+  ["Avoid","Aminoglycosides","Gentamicin, amikacin","Cross placenta; kidney toxicity","Short course, fluids, monitor creatinine"],
+  ["Avoid","β2-agonist","Clenbuterol (Ventipulmin)","Stops uterine contractions","Stop at first sign of foaling"],
+  ["Avoid","Vaccines","Modified-live vaccines not labelled for pregnancy","Fetal infection / abortion risk","Only vaccines labelled for pregnant mares; killed EHV-1 at months 5, 7, 9"],
+  ["Caution","NSAIDs","Phenylbutazone, flunixin, firocoxib, meloxicam","Single dose probably safe; long use → kidney / fetal risk; may delay foaling near term","Lowest dose, shortest course"],
+  ["Caution","Sedatives","Xylazine, detomidine, romifidine, acepromazine, butorphanol","Lower blood pressure → less fetal blood flow; xylazine raises uterine tone","Single dose fairly safe; anaesthesia safest days 40–220"],
+  ["Caution","Antispasmodic","N-butylscopolammonium (Buscopan)","May relax cervix","Max one moderate dose"],
+  ["Caution","Antiulcer","Omeprazole","Safety in pregnancy not established on label","Only when ulcers confirmed"],
+  ["Caution","Progestin","Altrenogest (Regu-Mate)","Not advised in healthy pregnant mares (immune effects)","Use in problem pregnancies"],
+  ["Caution","Dewormers near term","Any dewormer","Many vets avoid the last 30 days before foaling",""],
+  ["Caution","Antibiotics","Trimethoprim-sulfa, metronidazole","Prefer a safer option in the first trimester","TMS is used for placentitis"],
+  ["Generally safe","Antibiotics","Penicillins, cephalosporins (incl. ceftiofur), erythromycin, azithromycin","Category B: no fetal risk in animal studies",""]]},
+ inter: {title:"Drug interactions – combinations to avoid or watch", head:["Level","Combination","Drug examples","What can happen","Action / tip"], rows:[
+  ["Dangerous","NSAID + NSAID (stacking)","Bute + flunixin, bute + firocoxib, flunixin + meloxicam","Kidney damage, gastric ulcers, right dorsal colitis","Use one NSAID only"],
+  ["Dangerous","NSAID + corticosteroid","Bute / flunixin + dexamethasone / prednisolone","Severe ulcers and colitis","Avoid; add gastroprotection if unavoidable"],
+  ["Dangerous","IV trimethoprim-sulfa + α2 sedative","TMS IV + detomidine / xylazine / romifidine","Fatal cardiac arrhythmias","Never give IV TMS to a sedated horse"],
+  ["Dangerous","Organophosphate + acepromazine / imidocarb / another OP","Trichlorfon, dichlorvos + ACP, imidocarb","OP poisoning: sweating, colic, diarrhoea, tremors","Atropine is the antidote"],
+  ["Dangerous","Digoxin + quinidine","Digoxin + quinidine","Digoxin level ~doubles → toxicity","Halve digoxin dose; monitor levels"],
+  ["Dangerous","Same-syringe mixing","Flunixin + gentamicin","Precipitate; both inactivated","Separate syringes; flush catheter"],
+  ["Serious","Aminoglycoside + NSAID","Gentamicin / amikacin + bute / flunixin","More kidney damage (worse if dehydrated)","IV fluids; monitor creatinine"],
+  ["Serious","Aminoglycoside + furosemide","Gentamicin + furosemide","Kidney damage + hearing damage",""],
+  ["Serious","Aminoglycoside + polymyxin B","Gentamicin + polymyxin B","More kidney damage","Fluids; common in colic / endotoxaemia"],
+  ["Serious","Aminoglycoside + anaesthesia / muscle relaxants","Gentamicin + halothane, atracurium","Neuromuscular blockade → respiratory arrest","Calcium IV reverses"],
+  ["Serious","Furosemide + corticosteroid","Furosemide + dexamethasone","Low potassium → arrhythmia","Monitor K+"],
+  ["Serious","Furosemide + digoxin","Furosemide + digoxin","Low potassium → digoxin toxicity","Monitor K+"],
+  ["Serious","Fluoroquinolone + theophylline","Enrofloxacin + aminophylline","Theophylline toxicity: excitement, tremors, tachycardia","Reduce theophylline dose"],
+  ["Serious","Fluoroquinolone + corticosteroid","Enrofloxacin + dexamethasone","Tendon damage risk",""],
+  ["Serious","Chloramphenicol + other drugs","Chloramphenicol + bute, ketamine, barbiturates","Slows liver breakdown → build-up, longer anaesthesia",""],
+  ["Serious","Ivermectin / moxidectin + P-gp inhibitors","+ ketoconazole, itraconazole, cyclosporine, verapamil","Neurotoxicity (more drug reaches brain); foals most at risk",""],
+  ["Serious","Anticholinergic + α2 sedative","Atropine / glycopyrrolate + xylazine / detomidine","High blood pressure, tachycardia, ileus → colic",""],
+  ["Serious","Clenbuterol + halothane / other β-agonists","Clenbuterol + halothane, albuterol","Tachycardia, arrhythmias",""],
+  ["Space doses","Oral tetracycline / enrofloxacin + minerals","Doxycycline, minocycline, enrofloxacin + antacids, sucralfate, Ca, Mg, Fe, mineral supplements","Antibiotic binds minerals → not absorbed","Give 2–3 h apart"],
+  ["Space doses","Sucralfate + any oral drug","Sucralfate + oral drugs","Less absorption of the other drug","Give 2 h apart"],
+  ["Space doses","Omeprazole + oral azole","Omeprazole + itraconazole / ketoconazole","Higher stomach pH → less antifungal absorbed",""],
+  ["Space doses","Bactericidal + bacteriostatic","Penicillin / ceftiofur + oxytetracycline, doxycycline, chloramphenicol","Bacteriostatic drug may weaken the bactericidal one","Avoid unless culture supports"],
+  ["Space doses","Rifampin + other drugs","Rifampin + clarithromycin, doxycycline","Faster liver breakdown lowers other drug levels","Used on purpose in foal Rhodococcus"],
+  ["Space doses","Corticosteroid + vaccines","Dexamethasone + any vaccine","Weaker vaccine response","Vaccinate ≥2 weeks after steroids stop"],
+  ["Space doses","Bute + protein-bound drugs","Bute + sulfonamides, warfarin","More free active drug","Care in old / low-protein horses"]]},
+ syn: {title:"Synergistic / beneficial combinations", head:["Level","Use","Combination","Drug examples","Benefit","Notes"], rows:[
+  ["Beneficial","Sedation","α2 agonist + opioid","Detomidine / xylazine / romifidine + butorphanol","Deeper sedation + pain relief at lower doses","Standing procedures, colic exam"],
+  ["Beneficial","Sedation","α2 agonist + acepromazine","Detomidine / xylazine + ACP","Smoother, longer sedation","Avoid ACP in hypovolaemic horses"],
+  ["Beneficial","Field anaesthesia","α2 agonist → ketamine","Xylazine / detomidine then ketamine","Smooth induction; ketamine excitement blocked","Always sedate first"],
+  ["Beneficial","Field anaesthesia","Ketamine + benzodiazepine","Ketamine + diazepam / midazolam","Muscle relaxation, better induction","After α2 sedation"],
+  ["Beneficial","Field anaesthesia","Triple drip (GKX)","Guaifenesin + ketamine + xylazine","Keeps short IV anaesthesia going","Up to ~1 h procedures"],
+  ["Beneficial","Standing surgery","α2 CRI + local anaesthetic","Detomidine CRI + lidocaine / mepivacaine block","Pain-free standing surgery",""],
+  ["Beneficial","Pain relief","NSAID + opioid","Flunixin / bute + butorphanol / morphine","Multimodal pain relief",""],
+  ["Beneficial","Pain relief","NSAID + lidocaine CRI","Flunixin + lidocaine CRI","Pain relief + prokinetic, anti-endotoxic","Colic / post-op ileus"],
+  ["Beneficial","Pain relief","Ketamine CRI + lidocaine CRI","Low-dose ketamine + lidocaine","Severe pain (laminitis, colic)",""],
+  ["Beneficial","Antibiotics","β-lactam + aminoglycoside","Penicillin + gentamicin / amikacin","Synergistic, broad spectrum (Gram + and −)","Watch kidneys"],
+  ["Beneficial","Antibiotics","Penicillin + gentamicin + metronidazole","Pen + gent + metronidazole","Adds anaerobe cover (pleuropneumonia, peritonitis)",""],
+  ["Beneficial","Antibiotics","Trimethoprim + sulfonamide","Trimethoprim-sulfadiazine / sulfamethoxazole","Bactericidal together","Oral; placentitis"],
+  ["Beneficial","Antibiotics","Macrolide + rifampin","Clarithromycin / azithromycin + rifampin","Rhodococcus equi in foals","Avoid macrolides in adults (colitis)"],
+  ["Beneficial","Endotoxaemia","Flunixin (low dose) + polymyxin B","Flunixin 0.25 mg/kg + polymyxin B","Anti-endotoxic effect","Fluids; polymyxin is nephrotoxic"],
+  ["Beneficial","Placentitis","TMS + pentoxifylline + altrenogest (± flunixin)","TMS + pentoxifylline + Regu-Mate","Standard placentitis protocol",""],
+  ["Beneficial","Gastric ulcers","Omeprazole + sucralfate","Omeprazole + sucralfate (2 h apart)","Acid suppression + mucosal protection","Space doses"],
+  ["Beneficial","Gastric ulcers","Misoprostol + omeprazole","Misoprostol + omeprazole","Glandular ulcers / NSAID protection","Never in pregnant mares"],
+  ["Beneficial","Respiratory (asthma)","Corticosteroid + bronchodilator","Dexamethasone / fluticasone + clenbuterol / albuterol","Anti-inflammatory + airway opening","Not in pregnant mares near term"],
+  ["Beneficial","Deworming","Ivermectin / moxidectin + praziquantel","Combination paste","Adds tapeworm cover","Labelled products"],
+  ["Beneficial","Shock / fluids","Hypertonic saline → isotonic fluids","7.2% NaCl then LRS","Rapid volume expansion","Must follow with isotonic fluids"]]},
+ margin: {title:"Dose safety margin (adult horse, general reference doses)", head:["Margin","Drug","Usual adult dose","Limit / do not exceed","Signs of overdose / toxicity","Notes"], rows:[
+  ["Narrow","Phenylbutazone","2.2–4.4 mg/kg IV/PO q12–24h","Max 8.8 mg/kg/day for ≤4 days, then reduce; never IM","Gastric ulcers, right dorsal colitis, low protein, kidney damage","Ponies, foals, old and dehydrated horses more sensitive"],
+  ["Narrow","Flunixin meglumine","1.1 mg/kg IV q12–24h (0.25 mg/kg q8h anti-endotoxic)","≤5 days at full dose; avoid IM","Ulcers, kidney damage; IM → clostridial myositis","Masks colic pain"],
+  ["Narrow","Gentamicin","6.6 mg/kg IV/IM q24h","Once daily only; trough <1–2 µg/ml","Kidney damage, hearing damage, neuromuscular block","Fluids; check creatinine; foals need longer interval"],
+  ["Narrow","Amikacin","10 mg/kg IV q24h (foals 25 mg/kg q24h)","Once daily only","Kidney damage, hearing damage","Monitor creatinine"],
+  ["Narrow","Digoxin","0.0022 mg/kg IV q12h or 0.011 mg/kg PO q12h","Monitor serum level (0.5–2 ng/ml)","Anorexia, depression, colic, arrhythmias","Low K+ increases toxicity"],
+  ["Narrow","Quinidine sulfate","22 mg/kg PO q2h (AF conversion)","Max ~4 doses q2h then q6h; stop if QRS widens >25%","Ataxia, nasal oedema, colic, diarrhoea, arrhythmia, collapse","ECG monitoring essential"],
+  ["Narrow","Moxidectin","0.4 mg/kg PO once","Weigh accurately; not for foals <6 months or very thin / debilitated horses","Depression, ataxia, tremors, coma","No antidote – supportive care"],
+  ["Narrow","Lidocaine CRI","1.3 mg/kg slow IV over 15 min, then 0.05 mg/kg/min","Stop before recovery from anaesthesia","Muscle tremors, ataxia, collapse, seizures","Stop infusion – signs resolve quickly"],
+  ["Narrow","Potassium chloride (IV)","Added to fluids by deficit","Max 0.5 mEq/kg/hour","Bradycardia, arrhythmia, cardiac arrest","Never as IV bolus"],
+  ["Narrow","Calcium gluconate (IV)","Diluted in fluids, given slowly","Slow rate; stop if heart rate/rhythm changes","Arrhythmia, bradycardia","Auscultate heart during infusion"],
+  ["Narrow","Oxytetracycline (IV)","6.6 mg/kg slow IV q12–24h","Slow, diluted; high single dose only for foal contracture (44 mg/kg)","Collapse if fast IV, colitis, kidney damage","Hydrate the horse"],
+  ["Narrow","Vitamin E / selenium injection","Per label only","Do not repeat or exceed label dose","Selenium toxicity: collapse, death","Check selenium in feed first"],
+  ["Narrow","Theophylline / aminophylline","Low dose per formulary","Monitor","Excitement, tremors, tachycardia, seizures","Fluoroquinolones raise levels"],
+  ["Narrow","Organophosphates (trichlorfon, dichlorvos)","Per label only","Never repeat early or combine","Sweating, colic, diarrhoea, tremors","Atropine antidote"],
+  ["Narrow","Doxycycline","10 mg/kg PO q12h","ORAL ONLY – never IV","IV → collapse and death; colitis","Separate from minerals"],
+  ["Narrow","Ionophores (monensin, lasalocid)","NOT a horse drug","Never – cattle/poultry feed","Heart muscle damage, death at very low doses","Keep cattle feed away from horses"],
+  ["Narrow","Lincomycin, clindamycin, tylosin","NOT for horses","Never","Fatal colitis","—"],
+  ["Moderate","Acepromazine","0.02–0.05 mg/kg IV/IM","Avoid in hypovolaemic / colic shock horses","Low blood pressure, collapse; penis prolapse in stallions","Long acting"],
+  ["Moderate","Xylazine","0.5–1.1 mg/kg IV (2.2 mg/kg IM)","Avoid accidental intra-arterial injection","Ataxia, bradycardia, AV block; sudden kick still possible","Intra-carotid → seizures"],
+  ["Moderate","Detomidine","0.005–0.02 mg/kg IV/IM","Same as xylazine","Bradycardia, sweating, ataxia, diuresis","Longer than xylazine"],
+  ["Moderate","Butorphanol","0.01–0.04 mg/kg IV/IM","Give with a sedative","Excitement, head pressing, ataxia","—"],
+  ["Moderate","Ketamine","2.2 mg/kg IV after sedation","Never without α2 sedation","Excitement, muscle rigidity, seizures","—"],
+  ["Moderate","Dexamethasone","0.02–0.1 mg/kg IV/IM","High dose / long use → laminitis risk","Laminitis, immune suppression, high blood sugar","Care in EMS / PPID horses"],
+  ["Moderate","Triamcinolone (intra-articular)","Per joint","Max ~18 mg total per horse","Laminitis","Count all joints together"],
+  ["Moderate","Metronidazole","15–25 mg/kg PO q6–12h","Do not exceed","Depression, ataxia (neurotoxic), poor appetite","—"],
+  ["Moderate","Furosemide","0.5–1 mg/kg IV","Watch hydration","Dehydration, low K+ / Ca","—"],
+  ["Moderate","Clenbuterol","0.8–3.2 µg/kg PO q12h","Start low, step up","Sweating, tremors, tachycardia","Stop at foaling"],
+  ["Moderate","Procaine penicillin","22,000 IU/kg IM q12h","IM only – aspirate first","Procaine reaction if IV: excitement, collapse","—"],
+  ["Moderate","Trimethoprim-sulfa","24–30 mg/kg PO q12h","Never IV in sedated horses","Diarrhoea, poor appetite","—"],
+  ["Moderate","Enrofloxacin","5 mg/kg IV q24h or 7.5 mg/kg PO q24h","Avoid in foals / young horses","Cartilage damage, neurological signs at high dose","—"],
+  ["Moderate","Firocoxib / meloxicam","Firocoxib 0.1 mg/kg PO q24h (0.3 loading); meloxicam 0.6 mg/kg q24h","Do not combine with other NSAIDs","Kidney, ulcers (less than bute)","—"],
+  ["Wide","Ivermectin","0.2 mg/kg PO","Safe up to ~10× dose in adults","Ataxia, depression only at very high doses","—"],
+  ["Wide","Pyrantel pamoate","6.6 mg/kg PO (13.2 mg/kg for tapeworm)","Safe up to ~20× dose","Rare","—"],
+  ["Wide","Fenbendazole","5–10 mg/kg PO","Very wide margin (~100×)","Rare","—"],
+  ["Wide","Praziquantel","1–2.5 mg/kg PO","Wide","Rare","—"],
+  ["Wide","Omeprazole","4 mg/kg PO q24h (treat), 1 mg/kg (prevent)","Wide","Rare","—"],
+  ["Wide","Penicillin G (sodium / potassium)","22,000–44,000 IU/kg IV q6h","Wide","Allergy rare; K-pen slow IV","—"],
+  ["Wide","Ceftiofur","2.2–4.4 mg/kg IV/IM q24h","Wide","Diarrhoea / colitis occasionally","—"]]}
+};
+const HDS_FILL = {"Do not give":"#f8d7da","Dangerous":"#f8d7da","Narrow":"#f8d7da","Avoid":"#ffe5cc","Serious":"#ffe5cc","Moderate":"#ffe5cc","Caution":"#fff6c2","Space doses":"#fff6c2","Generally safe":"#d4edda","Beneficial":"#d4edda","Wide":"#d4edda"};
+const HDS_TABS = [["preg","🤰 Pregnancy"],["inter","⚠ Interactions"],["syn","➕ Synergistic"],["margin","📏 Dose safety margin"]];
+const HDS_NOTE = "Guide only – few drugs are tested in horses (especially pregnant mares). Doses are general reference doses; always check the product label and your formulary.";
+let hdsTab = "preg", hdsQ = "";
+function hdsTable(key, q){
+  const t = HDS[key]; q = (q||"").trim().toLowerCase();
+  const rows = t.rows.filter(r => !q || r.some(c => c.toLowerCase().includes(q)));
+  return `<table class="hds-t"><thead><tr>${t.head.map(h=>`<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr style="background:${HDS_FILL[r[0]]||"transparent"}">${r.map((c,i)=>i===0?`<td><b>${esc(c)}</b></td>`:`<td>${esc(c)}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${t.head.length}" class="muted">Nothing found.</td></tr>`}</tbody></table>`;
+}
+function openDrugSafety(){
+  modal(`<div class="row"><h2 style="margin:0">⚠ Horse Drug Safety</h2><span class="spacer"></span><button class="small" data-act="xlsx">⬇ Excel (all)</button><button class="small" data-act="print">🖨 Print</button><button class="small" data-act="close">Close</button></div>
+   <p class="small muted" style="margin:6px 0">${esc(HDS_NOTE)}</p>
+   <div class="row" id="hdsTabs" style="gap:6px;flex-wrap:wrap">${HDS_TABS.map(([k,l])=>`<button class="small${k===hdsTab?" pri":""}" data-act="tab:${k}">${esc(l)}</button>`).join("")}</div>
+   <div class="row" style="margin:8px 0"><input id="hdsQ" placeholder="Search drug, group or effect…" value="${esc(hdsQ)}" style="max-width:340px"><span class="small muted">🟥 Do not give / Dangerous / Narrow · 🟧 Avoid / Serious / Moderate · 🟨 Caution / Space doses · 🟩 Safe / Beneficial / Wide</span></div>
+   <div class="tbl" id="hdsBody" style="max-height:62vh;overflow:auto"></div>`, async (a, close) => {
+    if (a === "close") return close();
+    if (a.startsWith("tab:")) { hdsTab = a.slice(4); document.querySelectorAll("#hdsTabs button").forEach(b=>b.classList.toggle("pri", b.dataset.act===a)); hdsDraw(); return; }
+    if (a === "xlsx") return saveFile(`Horse_Drug_Safety_${today()}.xlsx`, makeXlsx(HDS_TABS.map(([k,l]) => ({name:l.replace(/^[^A-Za-z]+/,""), rows:[HDS[k].head, ...HDS[k].rows]}))));
+    if (a === "print") { const t = HDS[hdsTab];
+      openPrint(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(LTX("Horse Drug Safety"))}</title><style>body{font-family:Arial;font-size:11px;margin:12mm}h2{margin:0 0 4px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:3px 5px;vertical-align:top;text-align:left}th{background:#1f4e5a;color:#fff}@page{size:A4 landscape}${LMODE()==="ar"?"body{direction:rtl}th,td{text-align:right}":""}</style></head><body><h2>${esc(LTX("Horse Drug Safety"))} – ${esc(LTX(t.title))}</h2><p style="margin:0 0 6px;color:#555">${esc(LTX(HDS_NOTE))}</p><table><thead><tr>${t.head.map(h=>`<th>${esc(LTX(h))}</th>`).join("")}</tr></thead><tbody>${t.rows.filter(r=>!hdsQ.trim()||r.some(c=>c.toLowerCase().includes(hdsQ.trim().toLowerCase()))).map(r=>`<tr style="background:${HDS_FILL[r[0]]||"#fff"};-webkit-print-color-adjust:exact;print-color-adjust:exact">${r.map(c=>`<td>${esc(LTX(c))}</td>`).join("")}</tr>`).join("")}</tbody></table></body></html>`);
+      return; }
+  });
+  const q = document.getElementById("hdsQ"); const m = q.closest(".modal"); m.style.maxWidth = "1150px";
+  q.addEventListener("input", e => { hdsQ = e.target.value; hdsDraw(); });
+  hdsDraw();
+}
+function hdsDraw(){ const b = document.getElementById("hdsBody"); if (b) b.innerHTML = hdsTable(hdsTab, hdsQ); }
 /* ---------------- Medicines & doses ---------------- */
 let medQ = "", medT = "";
 function protoState(m){
@@ -7387,7 +7540,7 @@ function protoState(m){
 }
 function renderMeds(main){
   const types = [...new Set(S.meds.map(m=>m.type).filter(Boolean))].sort();
-  main.innerHTML = `<div class="panel"><div class="row"><h2 style="margin:0">Medicines &amp; doses (basic data)</h2><span class="spacer"></span><button id="btnAddMed">+ Add medicine</button></div>
+  main.innerHTML = `<div class="panel"><div class="row"><h2 style="margin:0">Medicines &amp; doses (basic data)</h2><span class="spacer"></span><button id="btnHDS" title="Pregnancy, interactions, synergistic combinations, dose safety margin">⚠ Horse Drug Safety</button><button id="btnAddMed">+ Add medicine</button></div>
    <div class="row" style="margin:8px 0"><b class="small">Download all basic data:</b><button class="small" id="bdXlsx">⬇ Excel (all sheets)</button><button class="small" id="bdJson">⬇ Raw file (JSON)</button><button class="small" id="bdCsv">⬇ Medicines (CSV)</button><span class="small muted">Medicines, dose options, diseases, frequencies, lists and settings. The JSON file can be restored in Settings.</span></div>
    <p class="small muted">Your own values are never changed automatically. A dose outside the protocol range is shown in red. Click Edit to change a medicine or its extra dose options.</p>
    <div class="row"><input id="mq" placeholder="Search medicines…" value="${esc(medQ)}" style="max-width:320px"><select id="mt" style="max-width:240px"><option value="">All types</option>${types.map(t=>`<option${t===medT?" selected":""}>${esc(t)}</option>`).join("")}</select></div>
@@ -7406,6 +7559,7 @@ function renderMeds(main){
   $("#mq").addEventListener("input", e=>{medQ=e.target.value; draw();});
   $("#mt").onchange = e=>{medT=e.target.value; draw();};
   $("#btnAddMed").onclick = () => editMed(null);
+  $("#btnHDS").onclick = () => openDrugSafety();
   $("#bdXlsx").onclick = () => saveFile(`basic_data_${today()}.xlsx`, makeXlsx(basicDataSheets()));
   $("#bdJson").onclick = () => saveFile(`basic_data_${today()}.json`, JSON.stringify({exported:new Date().toISOString(), kind:"basic data", settings:S.settings, lists:S.lists, meds:S.meds, doses:S.doses, diseases:diseasesAll().map(({_chunk,_i,...d})=>d)}, null, 1));
   $("#bdCsv").onclick = () => { const k=["type","name","composition","function","indication","route","conc","aBasis","aDose","fBasis","fDose","freq","days","preg","pmin","pmax","fpmin","fpmax","source","note"]; saveFile(`medicines_${today()}.csv`, toCSV([k, ...S.meds.map(v=>k.map(x=>v[x]))])); };
@@ -7960,6 +8114,8 @@ window.LANG_CFG = {def:"en", pickEn:false, skip:"script,style,textarea,input,sel
   Object.assign(D, {"🐴 Horses": "🐴 الخيل", "▦ Full table": "▦ الجدول الكامل", "📊 Summary by Category": "📊 ملخص حسب الفئة", "Tap a photo or a name to show that horse's details.": "اضغط على الصورة أو الاسم لعرض بيانات الحصان.", "Summary by": "ملخص حسب", "Name and all data": "الاسم وكل البيانات", "By sex": "حسب الجنس", "By breed": "حسب السلالة", "By source": "حسب المصدر", "By age": "حسب العمر", "By category / purpose": "حسب الفئة / الاستخدام", "By service": "حسب الخدمة", "By feeding status": "حسب الحالة الغذائية", "By status of horse": "حسب حالة الحصان", "By working status": "حسب حالة العمل", "By color": "حسب اللون", "By body condition score": "حسب درجة حالة الجسم", "By sire": "حسب الأب", "By dam": "حسب الأم", "By *": "حسب *", "Vaccinated": "مطعّم", "Due vaccine": "تطعيم مستحق", "Non vaccinated": "غير مطعّم", "Dewormed": "مُعالج من الديدان", "Due deworming": "علاج ديدان مستحق", "Non dewormed": "غير مُعالج من الديدان", "Status of horse": "حالة الحصان", "Working status": "حالة العمل", "Sire": "الأب", "Dam": "الأم", "Sire (optional)": "الأب (اختياري)", "Dam (optional)": "الأم (اختياري)", "Hoof and shoeing": "الحوافر والتحذية", "Hoof & shoeing": "الحوافر والتحذية", "Names": "الأسماء", "Not saved": "غير محفوظ", "Next / due": "التالي / المستحق", "No horses in this list.": "لا توجد خيل في هذه القائمة.", "# group(s) · # horses": "# مجموعة · # حصان", "Tap a name to open that horse.": "اضغط على الاسم لفتح الحصان.", "Taken from the Vaccination & deworming records; due = due within # days or past due.": "مأخوذ من سجلات التطعيم والديدان؛ مستحق = خلال # يوماً أو فات موعده.", "Other spellings": "تهجئات أخرى", "Markings": "العلامات", "🐴 Horse card": "🐴 بطاقة الحصان", "📷 Photo / crop": "📷 صورة / قص", "Foal (under 1 y)": "مهر (أقل من سنة)", "1–4 y": "1–4 سنوات", "5–10 y": "5–10 سنوات", "11–15 y": "11–15 سنة", "16–20 y": "16–20 سنة", "Over 20 y": "أكثر من 20 سنة", "No horses yet – press + Add horse.": "لا توجد خيل بعد – اضغط + إضافة حصان.", "No horses found.": "لم يتم العثور على خيل.", "✂ Crop photo": "✂ قص الصورة", "Drag the frame to move it, drag a corner to resize, then press Save.": "اسحب الإطار لتحريكه واسحب الزاوية لتغيير حجمه، ثم اضغط حفظ.", "Free": "حر", "↻ Rotate": "↻ تدوير", "Whole photo": "الصورة كاملة", "📷 Retake": "📷 إعادة التصوير", "🖼 Choose another": "🖼 اختيار صورة أخرى", "✔ Save": "✔ حفظ", "📷 Retake photo": "📷 إعادة التصوير", "📷 Take photo": "📷 التقاط صورة", "✂ Crop / rotate": "✂ قص / تدوير", "🔗 # horse name(s) in your records are not linked to Horses Data yet": "🔗 # اسم حصان في سجلاتك غير مربوط ببيانات الخيل بعد", "Link them so their history, prescriptions and Examination Sheets show under the right horse.": "اربطها حتى يظهر سجلها ووصفاتها وأوراق فحصها تحت الحصان الصحيح.", "Link names": "ربط الأسماء", "🔗 Link History names to Horses Data": "🔗 ربط أسماء السجل ببيانات الخيل", "These names are used in prescriptions, vaccination records or Examination Sheets but match no horse in Horses Data.": "هذه الأسماء مستخدمة في الوصفات أو سجلات التطعيم أو أوراق الفحص لكنها لا تطابق أي حصان في بيانات الخيل.", "Link = the name is saved as another spelling (alias) of that horse, so all its old records show with it – nothing in the old records is changed. + New horse = add it to Horses Data, filled from its latest record.": "ربط = يحفظ الاسم كتهجئة أخرى لذلك الحصان فتظهر كل سجلاته القديمة معه – لا يتغير شيء في السجلات القديمة. + حصان جديد = إضافته إلى بيانات الخيل معبأً من آخر سجل له.", "Latest record": "آخر سجل", "+ New horse": "+ حصان جديد", "suggested": "مقترح", "Link all # suggested": "ربط كل المقترحات (#)", "Check the suggestions first.": "راجع المقترحات أولاً.", "vaccination / sheet only": "تطعيم / ورقة فحص فقط", "All names in your records are linked to Horses Data. ✔": "كل الأسماء في سجلاتك مربوطة ببيانات الخيل. ✔", "📲 Install App / تثبيت التطبيق": "📲 تثبيت التطبيق"}); // Horses Data list
   Object.assign(D, {"Standard BWT – how it is worked out":"الوزن القياسي – طريقة الحساب","Growth stage":"مرحلة النمو","Download Required vs supplied":"تحميل المطلوب مقابل المقدم","Download Excel":"تحميل Excel","Only ME – energy requirement":"الطاقة ME فقط – احتياج الطاقة","Only CP – protein requirement":"البروتين CP فقط – احتياج البروتين","ME/CP – enough for both ME and CP (the larger amount)":"ME/CP – يكفي للطاقة والبروتين معاً (الكمية الأكبر)","Compared on feeds and hay only (before supplements).":"المقارنة على العلف والدريس فقط (قبل المكملات)."}); // v116 feeding headings
   Object.assign(D, {"▥ Barcode list": "▥ قائمة الباركود", "Barcode list": "قائمة الباركود", "🖨 Print barcodes": "🖨 طباعة الباركود", "Horse barcodes": "باركود الخيل", "Filter by name or ID…": "تصفية بالاسم أو الرقم…", "Scan with Google Lens / camera to see this horse card": "امسح بعدسة جوجل / الكاميرا لعرض بطاقة الحصان", "One barcode (QR) for each horse, by name. Scan it with Google Lens or the phone camera to open the horse card on this site – always the latest data (sign-in needed).": "باركود (QR) لكل حصان حسب الاسم. امسحه بعدسة جوجل أو كاميرا الهاتف لفتح بطاقة الحصان في هذا الموقع – دائماً بأحدث البيانات (يلزم تسجيل الدخول).", "Open horse card": "فتح بطاقة الحصان"}); // horse barcodes / summary, photo crop, History name links
+  (function(X){ for (const k in X) if (!(k in D)) D[k] = X[k]; })({"⚠ Horse Drug Safety": "⚠ سلامة أدوية الخيل", "Horse Drug Safety": "سلامة أدوية الخيل", "🤰 Pregnancy": "🤰 الحمل", "⚠ Interactions": "⚠ التداخلات الدوائية", "➕ Synergistic": "➕ التآزر الدوائي", "📏 Dose safety margin": "📏 هامش أمان الجرعة", "⬇ Excel (all)": "⬇ Excel (الكل)", "🖨 Print": "🖨 طباعة", "Do not give": "لا يُعطى", "Dangerous": "خطير", "Narrow": "ضيق", "Avoid": "تجنب", "Serious": "شديد", "Moderate": "متوسط", "Caution": "بحذر", "Space doses": "باعد بين الجرعات", "Generally safe": "آمن عموماً", "Beneficial": "مفيد", "Wide": "واسع", "Level": "المستوى", "Drug group": "مجموعة الدواء", "Examples": "أمثلة", "Risk / reason": "الخطر / السبب", "Notes / alternative": "ملاحظات / البديل", "Combination": "التركيبة", "Drug examples": "أمثلة الأدوية", "What can happen": "ما قد يحدث", "Action / tip": "الإجراء / نصيحة", "Benefit": "الفائدة", "Margin": "الهامش", "Drug": "الدواء", "Usual adult dose": "الجرعة المعتادة للبالغ", "Limit / do not exceed": "الحد / لا تتجاوز", "Signs of overdose / toxicity": "علامات الجرعة الزائدة / التسمم", "Drugs in pregnant mares": "الأدوية في الأفراس الحوامل", "Drug interactions – combinations to avoid or watch": "التداخلات الدوائية – تركيبات يجب تجنبها أو مراقبتها", "Synergistic / beneficial combinations": "تركيبات متآزرة / مفيدة", "Dose safety margin (adult horse, general reference doses)": "هامش أمان الجرعة (حصان بالغ، جرعات مرجعية عامة)", "Guide only – few drugs are tested in horses (especially pregnant mares). Doses are general reference doses; always check the product label and your formulary.": "دليل فقط – قليل من الأدوية مختبر على الخيل (خاصة الأفراس الحوامل). الجرعات مرجعية عامة؛ تحقق دائماً من نشرة المنتج ودليل الأدوية.", "🟥 Do not give / Dangerous / Narrow · 🟧 Avoid / Serious / Moderate · 🟨 Caution / Space doses · 🟩 Safe / Beneficial / Wide": "🟥 لا يُعطى / خطير / ضيق · 🟧 تجنب / شديد / متوسط · 🟨 بحذر / باعد بين الجرعات · 🟩 آمن / مفيد / واسع", "Pregnancy": "الحمل", "Interactions": "التداخلات الدوائية", "Synergistic": "التآزر الدوائي"}); // v126 Horse Drug Safety – only adds missing words
+  (function(X){ for (const k in X) if (!(k in D)) D[k] = X[k]; })({"Output": "المخرجات", "All horses": "كل الخيل", "Without pony": "بدون البوني", "Only pony": "البوني فقط", "By name(s)": "حسب الاسم", "Type one or more horse names above.": "اكتب اسم حصان أو أكثر في الأعلى.", "Feeding – 3 meals": "التغذية – 3 وجبات"}); // v127 3-meals output category – only adds missing words
   const HAS_AR = /[؀-ۿ]/, LAT = /[A-Za-z]/;
   const SKIP = CFG.skip || "script,style,textarea,input,[contenteditable='true'],[data-notr],.ar";
   const ORIG = new WeakMap(), SHOWN = new WeakMap();
