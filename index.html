@@ -164,6 +164,11 @@ label.bdrxi{display:flex;gap:8px;align-items:flex-start;text-transform:none;font
 label.bdrxi input{width:auto;margin-top:3px}.bdrxi .pre{display:block;white-space:pre-wrap}
 .bdf{display:inline-block;padding:1px 7px;border-radius:10px;background:var(--soft);margin:1px 0}
 .bdf.bdbad{background:#fdecec;color:var(--bad)}.bdf.bdgood{background:#e6f4ea;color:#1e7b34}
+.pregwarn{border:2px solid var(--bad);border-radius:10px;background:var(--badbg);padding:8px 12px;margin:8px 0}
+.pregwarn-h{padding:4px 0}.pregwarn-h+.pregwarn-h{border-top:1px solid var(--bad)}
+.pregpop{max-width:580px;width:100%}
+.bdsearch input[type=search]{padding:8px 10px}
+.kvr2{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line);padding:3px 0;font-size:14px}.kvr2 span{color:var(--muted)}.kvr2 b{text-align:right}
 td.fdred{background:#fdecec}
 .fdtab td,.fdtab th{white-space:nowrap}
 .fdtab td input,.fdtab td select{padding:3px 5px;font-size:13px}
@@ -1032,11 +1037,10 @@ ${D.xs.length ? `<h3>Vitamin E, selenium, magnesium, potassium</h3>${t(["Nutrien
 
 /* ---------- Breeding Mgt – download all horses or one horse ---------- */
 let BD_DL = null; // {scope:"all"|"one", hid}
-const bdPregLast = L => { const p = L.find(x => x.preg); return p ? (p.preg === "Pregnant" ? "Pregnant" + (p.coverDate ? " – foaling ≈ " + dshow(bdAddDays(p.coverDate, BD_GEST)) : "") : "Non-pregnant") + " (" + dshow(p.date) + ")" : ""; };
 function bdOverRows(H){
   return [["No.","Patient ID","Name","Name (English)","Type","Check-ups","Last check-up","Latest findings","Pregnancy / foaling","Fitness","Next check"],
     ...H.map(h => { const L = bdOfHorse(h), r = L[0], k = bdKind(h) || (r && r.kind) || "";
-      return [h.listNo || "", h.pid || "", h.name || "", h.nameEn || "", k === "mare" ? "Mare" : k === "stallion" ? "Stallion" : "", L.length, r ? r.date || "" : "", r ? bdFindings(r).filter(f => !BD_FIT.includes(f)).join(" · ") : "", bdPregLast(L), (r && r.fit) || "", (r && r.next) || ""]; })];
+      return [h.listNo || "", h.pid || "", h.name || "", h.nameEn || "", k === "mare" ? "Mare" : k === "stallion" ? "Stallion" : "", L.length, r ? r.date || "" : "", r ? bdFindings(r).filter(f => !BD_FIT.includes(f)).join(" · ") : "", bdPregLine(bdPreg(h)), (r && r.fit) || "", (r && r.next) || ""]; })];
 }
 const bdWithRecs = () => bdHorses().filter(h => bdOfHorse(h).length);
 function bdDlPanel(){
@@ -1057,14 +1061,14 @@ function bdDlWire(root){
   $("#bdDlX").onclick = () => {
     if (BD_DL.scope === "all") return saveFile(`breeding_all_horses_${today()}.xlsx`, makeXlsx([{name:"Overview", rows:bdOverRows(bdHorses())}, {name:"Check-ups", rows:bdXRows(bdRecs())}]));
     const h = one(); if (!h) return toast("Choose a horse with saved check-ups.");
-    saveFile(`breeding_${String(h.nameEn || h.name || h.pid).replace(/[^\w؀-ۿ-]+/g, "_")}_${today()}.xlsx`, makeXlsx([{name:"Horse", rows:[["Field","Value"],["Name",h.name || ""],["Name (English)",h.nameEn || ""],["Patient ID",h.pid || ""],["Sex / type",h.sex || ""],["Breed",h.breed || ""],["Birth",h.birth || h.birthYear || ""],["Check-ups",bdOfHorse(h).length],["Pregnancy / foaling",bdPregLast(bdOfHorse(h))]]}, {name:"Check-ups", rows:bdXRows(bdOfHorse(h))}]));
+    saveFile(`breeding_${String(h.nameEn || h.name || h.pid).replace(/[^\w؀-ۿ-]+/g, "_")}_${today()}.xlsx`, makeXlsx([{name:"Horse", rows:[["Field","Value"],["Name",h.name || ""],["Name (English)",h.nameEn || ""],["Patient ID",h.pid || ""],["Sex / type",h.sex || ""],["Breed",h.breed || ""],["Birth",h.birth || h.birthYear || ""],["Check-ups",bdOfHorse(h).length],["Pregnancy / foaling",bdPregLine(bdPreg(h))]]}, {name:"Check-ups", rows:bdXRows(bdOfHorse(h))}]));
   };
   $("#bdDlP").onclick = () => {
     const tbl = list => `<table><thead><tr><th>Date</th>${BD_DL.scope === "all" ? "<th>Horse</th>" : ""}<th>Type</th><th>Method</th><th>Findings</th><th>Treatment</th><th>Fitness</th><th>Next check</th><th>Vet</th></tr></thead><tbody>${list.map(r => `<tr><td>${esc(dshow(r.date))}</td>${BD_DL.scope === "all" ? `<td>${esc([r.name, r.nameEn].filter(Boolean).join(" / ") || r.pid || "")}${r.pid ? " · ID " + esc(r.pid) : ""}</td>` : ""}<td>${r.kind === "mare" ? "Mare" : "Stallion"}</td><td>${esc((r.methods || []).join(", "))}</td><td>${esc(bdFindings(r).filter(f => !BD_FIT.includes(f)).join(" · "))}</td><td>${bdRxOf(r).map(v => esc(dshow(v.date)) + (v.td ? " – " + esc(v.td) : "") + (v.rx ? ": " + esc(String(v.rx).replace(/\n/g, "; ")) : "")).join("<br>")}${r.tx ? (bdRxOf(r).length ? "<br>" : "") + esc(r.tx) : ""}</td><td>${esc(r.fit || "")}</td><td>${esc(r.next ? dshow(r.next) : "")}</td><td>${esc(r.vet || "")}</td></tr>`).join("") || `<tr><td colspan="9">No saved check-ups.</td></tr>`}</tbody></table>`;
     if (BD_DL.scope === "all") { const O = bdOverRows(bdHorses());
       return openPrint(docPage("Breeding – all horses", `<h1>Breeding data – all mares and stallions</h1><p>${esc(dshow(today()))} · ${bdRecs().length} check-up(s)</p><h3>Overview</h3><table><thead><tr>${O[0].map(x => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${O.slice(1).map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join("")}</tr>`).join("")}</tbody></table><div style="break-before:page"></div><h3>All check-ups</h3>${tbl(bdRecs())}<p style="margin-top:24px">Veterinarian Doctor: ____________________</p>`)); }
     const h = one(); if (!h) return toast("Choose a horse with saved check-ups.");
-    openPrint(docPage("Breeding – " + fdHName(h), `<h1>Breeding data – ${esc(fdHName(h))}</h1><p>${h.pid ? "ID " + esc(h.pid) + " · " : ""}${esc(h.sex || "")}${h.breed ? " · " + esc(h.breed) : ""} · ${bdOfHorse(h).length} check-up(s)${bdPregLast(bdOfHorse(h)) ? " · " + esc(bdPregLast(bdOfHorse(h))) : ""}</p>${tbl(bdOfHorse(h))}<p style="margin-top:24px">Veterinarian Doctor: ____________________</p>`));
+    openPrint(docPage("Breeding – " + fdHName(h), `<h1>Breeding data – ${esc(fdHName(h))}</h1><p>${h.pid ? "ID " + esc(h.pid) + " · " : ""}${esc(h.sex || "")}${h.breed ? " · " + esc(h.breed) : ""} · ${bdOfHorse(h).length} check-up(s)${bdPregLine(bdPreg(h)) ? " · " + esc(bdPregLine(bdPreg(h))) : ""}</p>${tbl(bdOfHorse(h))}<p style="margin-top:24px">Veterinarian Doctor: ____________________</p>`));
   };
 }
 
@@ -2866,25 +2870,152 @@ function bdFindings(r){
   return out;
 }
 const bdRxOf = r => (r.rxIds || []).map(id => S.visits.find(v => v._id === id) || (r.rxText || []).find(x => x.id === id)).filter(Boolean);
+/* ---------- Pregnancy status of one horse – ONE answer built from everything in Breeding Mgt ----------
+   Sources: Check-ups (Pregnant / Non-pregnant + cover date) and Mare Data (Pregnant / Foaled / Lost + conception date, EDD).
+   The newest event wins. A "Non-pregnant" check-up less than 14 days after the cover date cannot rule a pregnancy out.
+   Used by Horses Data, the horse card, the prescription form and the vaccination / deworming forms (pop-up warnings). */
+const BD_RULEOUT = 14;
+const bdNames = h => [h.name, h.nameEn, ...(Array.isArray(h.aliases) ? h.aliases : [])].map(hk).filter(Boolean);
+const bdIsH = (h, x) => !!x && !!h && ((!!h._id && x.horseId === h._id) || (!!hk(h.pid) && hk(x.pid) === hk(h.pid)) || bdNames(h).includes(hk(x.name)) || (!!hk(x.nameEn) && bdNames(h).includes(hk(x.nameEn))));
+const bdRef = p => horseRec(p || {}) || {_id:"", pid:(p && p.pid) || "", name:(p && p.name) || "", nameEn:(p && p.nameEn) || ""};
+function bdPreg(h, on){
+  on = on || today();
+  const ck = (S.breeding || []).filter(r => r.preg && r.date && bdIsH(h, r)), md = (BX().preg || []).filter(r => bdIsH(h, r)), ev = [];
+  ck.forEach(r => ev.push({t:r.date, p:r.preg === "Pregnant", conc:r.coverDate || "", src:"check-up", rec:r}));
+  md.forEach(r => {
+    if ((r.status || "Pregnant") === "Pregnant") { const t = r.conc || (r.edd ? bdAddDays(r.edd, -BD_GEST) : ""); if (t) ev.push({t, p:true, conc:t, edd:r.edd || "", src:"Mare Data", rec:r}); }
+    else { const e = r.edd || (r.conc ? bdAddDays(r.conc, BD_GEST) : ""); ev.push({t:r.foaled || (e && e < on ? e : on), p:false, why:r.status, src:"Mare Data", rec:r}); } });
+  let cur = null;
+  ev.filter(e => e.t && e.t <= on).sort((a, b) => a.t.localeCompare(b.t) || (a.p - b.p)).forEach(e => {
+    if (e.p || !(e.src === "check-up" && cur && cur.p && cur.conc && bdDays(cur.conc, e.t) < BD_RULEOUT)) cur = e; });
+  if (!cur) return {known:false, pregnant:false, status:"", on};
+  const out = {known:true, pregnant:!!cur.p, src:cur.src, date:cur.t, status:cur.p ? "Pregnant" : (cur.why || "Non-pregnant"), on, rec:cur.rec};
+  if (!cur.p) return out;
+  const near = c => c && c <= cur.t && bdDays(c, cur.t) <= BD_GEST + 60;
+  const pm = cur.src === "Mare Data" ? cur.rec : md.filter(r => (r.status || "Pregnant") === "Pregnant" && near(r.conc)).sort((a, b) => String(b.conc).localeCompare(String(a.conc)))[0];
+  const pc = ck.filter(r => r.preg === "Pregnant" && near(r.coverDate)).sort((a, b) => String(b.coverDate).localeCompare(String(a.coverDate)))[0];
+  out.conc = cur.conc || (pm && pm.conc) || (pc && pc.coverDate) || "";
+  out.edd = (cur.src === "Mare Data" && cur.edd) || (out.conc ? bdAddDays(out.conc, BD_GEST) : "");
+  out.stallion = (pm && pm.stallion) || ""; out.twins = !!(cur.src === "check-up" && cur.rec.twins);
+  out.days = out.conc ? bdDays(out.conc, on) : null;
+  if (out.days !== null) { out.months = Math.floor(out.days / 30.4); out.tri = out.days < 113 ? 1 : out.days < 226 ? 2 : 3; }
+  out.toEdd = out.edd ? bdDays(on, out.edd) : null;
+  return out;
+}
+const bdOrd = n => n === 1 ? "1st" : n === 2 ? "2nd" : "3rd";
+function bdPregLine(st){
+  if (!st || !st.known) return "";
+  if (!st.pregnant) { const d = st.src === "check-up" ? st.date : (st.rec && st.rec.foaled) || "";
+    return (st.status === "Foaled" ? T2("Foaled", "ولدت") : st.status === "Lost" ? T2("Pregnancy lost", "فقدت الحمل") : T2("Non-pregnant", "غير حامل")) + (d ? ` (${dshow(d)})` : ""); }
+  const a = [T2("Pregnant", "حامل") + (st.days !== null ? ` – ${st.days} ${T2("days", "يوم")} (${st.months} ${T2("mo", "شهر")}, ${bdOrd(st.tri)} ${T2("trimester", "ثلث")})` : ` (${T2("cover date not recorded", "تاريخ التلقيح غير مسجل")})`)];
+  if (st.edd) a.push(`${T2("foaling ≈", "الولادة ≈")} ${dshow(st.edd)}` + (st.toEdd !== null ? (st.toEdd < 0 ? ` – ${T2("EDD passed", "تجاوزت الموعد")} ${-st.toEdd} ${T2("d", "يوم")}` : ` (${T2("in", "بعد")} ${st.toEdd} ${T2("d", "يوم")})`) : ""));
+  if (st.twins) a.push(T2("twins", "توأم"));
+  return a.join(" · ");
+}
+// one-line summary for tables / Excel
+function hBreedShort(h){ const st = bdPreg(h), L = bdRecs().filter(r => bdIsH(h, r)), fit = (L.find(r => r.fit) || {}).fit || "";
+  return [bdPregLine(st), fit].filter(Boolean).join(" · "); }
+// everything Breeding Mgt knows about one horse → rows [label, value, css class] for Horses Data and the horse card
+function hBreedInfo(h){
+  const st = bdPreg(h), L = bdRecs().filter(r => bdIsH(h, r)), last = L[0], fitR = L.find(r => r.fit), nm = bdNames(h), t0 = today();
+  const plans = (BX().plans || []).filter(p => bdIsH(h, p) && (p.status || "Planned") === "Planned").sort((a, b) => String(a.when || "").localeCompare(String(b.when || "")));
+  const foals = (BX().foals || []).filter(f => nm.includes(hk(f.mare)) || nm.includes(hk(f.stallion))).sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+  const rows = [], add = (l, v, c) => { if (v !== undefined && v !== null && String(v).trim() !== "") rows.push([l, String(v), c || ""]); };
+  add(T2("Pregnancy", "الحمل"), bdPregLine(st), st.pregnant ? "red" : "");
+  if (st.pregnant) add(T2("Covered by", "الفحل"), st.stallion);
+  if (last) add(T2("Last breeding check-up", "آخر فحص تناسلي"), dshow(last.date) + (bdFindings(last).filter(f => !BD_FIT.includes(f) && !/^(Pregnant|Non-pregnant)/.test(f)).length ? " – " + bdFindings(last).filter(f => !BD_FIT.includes(f) && !/^(Pregnant|Non-pregnant)/.test(f)).join(" · ") : ""));
+  if (fitR) add(T2("Breeding fitness", "اللياقة للتكاثر"), fitR.fit, fitR.fit === "Not fit for breeding" ? "red" : "");
+  if (last && last.next) add(T2("Next breeding check", "الفحص التناسلي القادم"), dshow(last.next), last.next <= t0 ? "red" : "");
+  if (plans.length) add(T2("Breeding plan", "خطة التلقيح"), plans.slice(0, 3).map(p => [p.when ? dshow(p.when.slice(0, 10)) + (p.when.length > 10 ? " " + p.when.slice(11, 16) : "") : "", p.process, p.stallion].filter(Boolean).join(" – ")).join("; "));
+  if (foals.length) add(T2("Foals", "المهار"), foals.slice(0, 6).map(f => [(nm.includes(hk(f.mare)) ? f.child : f.child + " (" + T2("as sire", "كفحل") + ")"), f.date ? dshow(f.date) : ""].filter(Boolean).join(" ")).join("; "));
+  if (L.length) add(T2("Breeding check-ups", "فحوصات التناسل"), L.length);
+  return {rows, st, L, last, plans, foals};
+}
+// ---------- pop-up warning for pregnant mares (vaccination, deworming, prescription) ----------
+const bdMedPreg = n => { const m = hk(n) ? (S.meds || []).find(x => hk(x.name) === hk(n)) : null; return m ? (m.preg || "") : null; }; // null = not in Medicines
+function bdMedPregTag(n){ const v = bdMedPreg(n);
+  if (v === "Avoid") return ["p-bad", T2("AVOID IN PREGNANCY", "تجنب أثناء الحمل")];
+  if (v === "Caution") return ["p-warn", T2("Caution in pregnancy", "حذر أثناء الحمل")];
+  if (v === "Safe") return ["p-ok", T2("Pregnancy: safe on record", "الحمل: آمن حسب السجل")];
+  return ["p-n", v === null ? T2("Not in Medicines – check the label", "غير موجود في الأدوية – راجع النشرة") : T2("Pregnancy safety not recorded – check the label", "أمان الحمل غير مسجل – راجع النشرة")]; }
+const BD_PREG_GUIDE = {
+  vacc:   [["Use only vaccines labelled for pregnant mares. Avoid modified-live vaccines (fetal infection / abortion risk).", "استخدم فقط اللقاحات المسموح بها للأفراس الحوامل وتجنب اللقاحات الحية المضعّفة (خطر عدوى الجنين / الإجهاض)."],
+           ["Killed EHV-1 vaccine is given at months 5, 7 and 9 of pregnancy.", "لقاح EHV-1 المقتول يُعطى في الشهر 5 و7 و9 من الحمل."]],
+  deworm: [["Check the product label for use in pregnant mares.", "راجع نشرة المنتج لمعرفة مدى أمانه للأفراس الحوامل."],
+           ["Many vets avoid dewormers in the last 30 days before foaling.", "يتجنب كثير من الأطباء مضادات الديدان خلال آخر 30 يومًا قبل الولادة."]],
+  rx:     [["Check each medicine's pregnancy rating (Medicines › Pregnancy). Prostaglandins, corticosteroids, NSAIDs (long use), clenbuterol and altrenogest need special care.", "راجع تصنيف كل دواء للحمل (الأدوية › الحمل). البروستاجلاندين والكورتيزون ومضادات الالتهاب غير الستيرويدية (الاستخدام الطويل) والكلنبيوترول والألتريجست تحتاج عناية خاصة."]]};
+// pop-up. o = {list:[{p,st}], kind:"vacc"|"deworm"|"rx", items:[drug names], mode:"info"|"gate"|"bulk", extra:"text"}
+// resolves: info → true · gate → true (continue) / false (cancel) · bulk → "skip" | "all" | null
+function bdPregPopup(o){
+  return new Promise(res => {
+    const bg = document.createElement("div"); bg.className = "modal-bg"; bg.style.zIndex = "90";
+    const nm = x => { const h = horseRec(x.p || {}); return h ? [h.name, h.nameEn].filter(Boolean).join(" / ") : ((x.p && (x.p.name || x.p.nameEn || x.p.pid)) || ""); };
+    const horses = (o.list || []).map(x => `<div class="pregwarn-h"><b class="ar">${esc(nm(x))}</b> <span class="pill p-bad">🤰 ${esc(T2("PREGNANT", "حامل"))}</span><div>${esc(bdPregLine(x.st))}</div>
+      <div class="small muted">${esc(T2("From Breeding Mgt", "من إدارة التناسل"))} › ${esc(x.st.src === "check-up" ? T2("Check-ups", "الفحوصات") + " " + dshow(x.st.date) : "Mare Data")}</div>
+      ${x.st.toEdd !== null && x.st.toEdd <= 30 ? `<div class="red"><b>${esc(x.st.toEdd < 0 ? T2("Past the expected foaling date – confirm her status.", "تجاوزت موعد الولادة المتوقع – تأكد من حالتها.") : T2("Foaling is due within 30 days.", "موعد الولادة خلال 30 يومًا."))}</b></div>` : ""}</div>`).join("");
+    const guide = (BD_PREG_GUIDE[o.kind] || []).map(g => `<li>${esc(T2(g[0], g[1]))}</li>`).join("");
+    const items = (o.items || []).filter(Boolean).length ? `<div class="tbl" style="margin-top:8px"><table><thead><tr><th>${esc(T2("Medicine / vaccine", "الدواء / اللقاح"))}</th><th>${esc(T2("Pregnancy", "الحمل"))}</th></tr></thead><tbody>${o.items.filter(Boolean).map(n => { const t = bdMedPregTag(n); return `<tr><td><b>${esc(n)}</b></td><td><span class="pill ${t[0]}">${esc(t[1])}</span></td></tr>`; }).join("")}</tbody></table></div>` : "";
+    const many = (o.list || []).length > 1, btn = o.mode === "bulk"
+      ? `<button data-r="no">${esc(T2("Cancel", "إلغاء"))}</button><button class="pri" data-r="skip">${esc(T2("Continue without the pregnant mares", "متابعة بدون الأفراس الحوامل"))}</button><button class="danger" data-r="all">${esc(T2("Give to all anyway", "إعطاء الجميع رغم ذلك"))}</button>`
+      : o.mode === "gate" ? `<button class="pri" data-r="no">${esc(T2("Cancel", "إلغاء"))}</button><button class="danger" data-r="yes">${esc(T2("Continue anyway", "متابعة رغم ذلك"))}</button>`
+      : `<button class="pri" data-r="ok">${esc(T2("OK, understood", "حسنًا، فهمت"))}</button>`;
+    bg.innerHTML = `<div class="modal pregpop" role="alertdialog" aria-modal="true"><h2 style="color:var(--bad);margin-top:0">⚠ ${esc(many ? T2("Pregnant mares", "أفراس حوامل") : T2("Pregnant mare", "فرس حامل"))}</h2>
+      <div class="pregwarn">${horses || ""}${o.extra ? `<div>${esc(o.extra)}</div>` : ""}</div>
+      ${guide ? `<ul style="margin:8px 0 0;padding-left:20px">${guide}</ul>` : ""}${items}
+      <div class="row" style="margin-top:14px;justify-content:flex-end;flex-wrap:wrap">${btn}</div></div>`;
+    document.body.appendChild(bg);
+    const done = v => { document.removeEventListener("keydown", kd, true); bg.remove(); res(v); };
+    const dflt = o.mode === "bulk" ? null : o.mode === "gate" ? false : true;
+    const kd = e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(dflt); } };
+    document.addEventListener("keydown", kd, true);
+    bg.addEventListener("click", e => { const b = e.target.closest("[data-r]");
+      if (b) { const r = b.dataset.r; return done(r === "ok" || r === "yes" ? true : r === "no" ? (o.mode === "bulk" ? null : false) : r); }
+      if (e.target === bg && o.mode === "info") done(true); });
+    const f = bg.querySelector("button.pri"); if (f) f.focus();
+  });
+}
+// refs = [{pid, name, nameEn}] – asks only when at least one of them is pregnant on o.on (default today)
+async function bdPregAsk(refs, kind, o){
+  o = o || {};
+  const list = refs.map(p => ({p, st:bdPreg(bdRef(p), o.on)})).filter(x => x.st.pregnant);
+  if (!list.length) return o.mode === "bulk" ? "all" : true;
+  return bdPregPopup(Object.assign({}, o, {kind, list}));
+}
+// search used by every Breeding Mgt tab: all words must be found
+// every word typed must match the START of a word ("pregnant" does not find "Non-pregnant"; "gent" finds "Gentamicin")
+const bdNz = x => hk(x).replace(/non-pregnant/g, "nonpregnant"), bdRe = w => new RegExp("(^|[\\s\\-/,.:;()·–—|\\[\\]])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+const bdMatch = (...f) => { const q = bdNz(BD_Q); if (!q) return true; const s = f.flat(2).map(bdNz).join(" \n "); return q.split(/\s+/).filter(Boolean).every(w => bdRe(w).test(s)); };
+// mares that are pregnant only according to a check-up (no Mare Data record yet) – shown in Mare Data and used for the foaling alert
+const bdCkOnly = () => fdHorses().map(h => ({h, st:bdPreg(h)})).filter(x => x.st.pregnant && x.st.src === "check-up" && !(BX().preg || []).some(r => (r.status || "Pregnant") === "Pregnant" && bdIsH(x.h, r)))
+  .map(x => ({id:"ck:" + x.h._id, horseId:x.h._id, name:fdHName(x.h), conc:x.st.conc || "", edd:x.st.edd || "", status:"Pregnant", stallion:x.st.stallion || "", notes:"", auto:true, ckDate:x.st.date}));
+
+function bdOpenFor(h){ BD_TAB = "list"; BD_Q = h.nameEn || h.name || h.pid || ""; BD_F = ""; if (location.hash !== "#breeding") location.hash = "#breeding"; else render(true); }
 
 let BD_TAB = "list", BD_Q = "", BD_F = "";
 function renderBreeding(main){
   const tabs = [["list","Check-ups"],["over","Mares & stallions overview"],["ped","Pedigree Mgt"],["mare","Mare Data"]];
   main.innerHTML = `<div class="panel"><div class="row"><h2 style="margin:0">Breeding Mgt / إدارة التناسل</h2><span class="spacer"></span>
     ${tabs.map(([k, l]) => `<button class="${BD_TAB === k ? "pri" : ""}" data-bdtab="${k}">${esc(l)}</button>`).join("")}<button id="bdDl">⬇ Download</button><button class="pri" data-bdnew="mare">+ Mare check-up</button><button class="pri" data-bdnew="stallion">+ Stallion check-up</button></div>
+    <div class="row bdsearch" style="margin-top:8px"><input id="bdQ" type="search" placeholder="🔍 Search Breeding Mgt – horse name or ID, stallion, finding, treatment, foal, date…" value="${esc(BD_Q)}" autocomplete="off" style="flex:1 1 280px;max-width:560px"><button type="button" class="small" id="bdQx"${BD_Q ? "" : " hidden"}>✕ Clear</button><span class="small muted" id="bdQn"></span></div>
     <p class="small muted" style="margin:6px 0 0">Mare and stallion examinations: pregnancy, ovaries (left / right / both), uterus and cervix, semen and testes, fit for breeding – with the treatment linked from the horse's saved prescriptions.</p></div>${bdDlPanel()}<div id="bdBody"></div>`;
   main.querySelectorAll("[data-bdtab]").forEach(b => b.onclick = () => { BD_TAB = b.dataset.bdtab; render(true); });
   main.querySelectorAll("[data-bdnew]").forEach(b => b.onclick = () => editBreeding(null, {kind:b.dataset.bdnew}));
   $("#bdDl").onclick = () => { BD_DL = BD_DL ? null : {scope:"all", hid:""}; render(true); }; bdDlWire(main);
-  ({over:bdOverView, ped:pedView, mare:mareView}[BD_TAB] || bdListView)($("#bdBody"));
+  // one search box for the whole section: it filters the tab that is open (check-ups, overview, pedigree, mare data) and is kept when you change tab
+  const drawBody = () => { ({over:bdOverView, ped:pedView, mare:mareView}[BD_TAB] || bdListView)($("#bdBody")); $("#bdQx").hidden = !BD_Q; };
+  $("#bdQ").addEventListener("input", e => { BD_Q = e.target.value; drawBody(); });
+  $("#bdQx").onclick = () => { BD_Q = ""; $("#bdQ").value = ""; drawBody(); $("#bdQ").focus(); };
+  drawBody();
 }
+const bdNote = (n, total, what) => { const el = $("#bdQn"); if (el) el.textContent = BD_Q ? `${n} of ${total} ${what}` : ""; };
 function bdListView(body){
-  const all = bdRecs(), q = hk(BD_Q);
+  const all = bdRecs();
   const shown = all.filter(r => (!BD_F || (BD_F === "mare" || BD_F === "stallion" ? r.kind === BD_F : bdFindings(r).some(f => f.startsWith(BD_F)))) &&
-    (!q || [r.name, r.nameEn, r.pid, r.vet, r.tx, r.notes, ...bdFindings(r), ...bdRxOf(r).map(v => (v.td || "") + " " + (v.rx || ""))].some(x => hk(x).includes(q))));
+    bdMatch(r.name, r.nameEn, r.pid, r.vet, r.tx, r.notes, r.kind, r.date, r.date ? dshow(r.date) : "", r.next, bdFindings(r), bdRxOf(r).map(v => (v.td || "") + " " + (v.rx || ""))));
+  bdNote(shown.length, all.length, "check-ups");
   const filters = [["","All"],["mare","Mares"],["stallion","Stallions"],["Pregnant","Pregnant"],["Non-pregnant","Non-pregnant"],["Follicular cyst","Follicular cyst"],["Ovarian cyst","Ovarian cyst"],["PCL","PCL"],["Ovarian tumor","Ovarian tumor"],["Cervicitis","Cervicitis"],["Endometritis","Endometritis"],["Fit for breeding","Fit for breeding"],["Not fit for breeding","Not fit for breeding"]];
-  body.innerHTML = `<div class="panel"><div class="row"><input id="bdQ" placeholder="Search horse, finding, treatment…" value="${esc(BD_Q)}" style="max-width:300px"><select id="bdF" style="max-width:220px" data-noother>${filters.map(([v, l]) => `<option value="${esc(v)}"${v === BD_F ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
-    <span class="small muted">${shown.length} check-up(s)</span><span class="spacer"></span><button id="bdXlsx">⬇ Excel</button></div>
+  body.innerHTML = `<div class="panel"><div class="row"><select id="bdF" style="max-width:220px" data-noother>${filters.map(([v, l]) => `<option value="${esc(v)}"${v === BD_F ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
+    <span class="small muted">${shown.length}${BD_Q || BD_F ? " of " + all.length : ""} check-up(s)</span><span class="spacer"></span><button id="bdXlsx">⬇ Excel</button></div>
     <div class="tbl" style="margin-top:8px"><table><thead><tr><th>Date</th><th>Horse</th><th>Type</th><th>Findings</th><th>Treatment</th><th>Next check</th><th></th></tr></thead>
     <tbody>${shown.map(r => { const rx = bdRxOf(r), due = r.next && r.next <= today();
       return `<tr><td style="white-space:nowrap">${esc(dshow(r.date))}</td><td><button class="linkbtn" data-pat="1" data-pid="${esc(r.pid || "")}" data-pname="${esc(r.name || r.nameEn || "")}"><b class="ar">${esc([r.name, r.nameEn].filter(Boolean).join(" / ") || r.pid)}</b></button>${r.pid ? `<div class="small muted">ID ${esc(r.pid)}</div>` : ""}</td>
@@ -2892,8 +3023,7 @@ function bdListView(body){
         <td class="small">${bdFindings(r).map(f => `<span class="bdf${/^(Not fit|Follicular|Ovarian|PCL|Cervicitis|Endometritis|Orchitis|Testicular|Hydrocele|Haemo|Uro|Penile|Small testes|Low libido)/.test(f) ? " bdbad" : /^(Pregnant|Fit for)/.test(f) ? " bdgood" : ""}">${esc(f)}</span>`).join(" ") || '<span class="muted">–</span>'}</td>
         <td class="small">${rx.map(v => `<div><b>${esc(dshow(v.date))}</b>${v.td ? " – " + esc(v.td) : ""}</div>`).join("")}${r.tx ? `<div>${esc(r.tx)}</div>` : ""}${!rx.length && !r.tx ? '<span class="muted">–</span>' : ""}</td>
         <td${due ? ' class="fdred"' : ""}>${esc(r.next ? dshow(r.next) : "")}</td>
-        <td style="white-space:nowrap"><button class="small" data-bde="${esc(r._id)}">Edit</button> <button class="small" data-bdp="${esc(r._id)}">🖨</button></td></tr>`; }).join("") || `<tr><td colspan="7" class="muted">No check-ups yet – press “+ Mare check-up” or “+ Stallion check-up”.</td></tr>`}</tbody></table></div></div>`;
-  $("#bdQ").addEventListener("input", e => { BD_Q = e.target.value; const p = e.target.selectionStart; render(true); const n = $("#bdQ"); if (n) { n.focus(); n.setSelectionRange(p, p); } });
+        <td style="white-space:nowrap"><button class="small" data-bde="${esc(r._id)}">Edit</button> <button class="small" data-bdp="${esc(r._id)}">🖨</button></td></tr>`; }).join("") || `<tr><td colspan="7" class="muted">${BD_Q || BD_F ? "No check-up matches the search." : "No check-ups yet – press “+ Mare check-up” or “+ Stallion check-up”."}</td></tr>`}</tbody></table></div></div>`;
   $("#bdF").onchange = e => { BD_F = e.target.value; render(true); };
   bindPat(body);
   body.querySelectorAll("[data-bde]").forEach(b => b.onclick = () => editBreeding(b.dataset.bde));
@@ -2907,14 +3037,16 @@ function bdXRows(shown){ return [["Date","Patient ID","Name","Name (English)","T
         s.vol || "", s.conc || "", s.mot || "", s.morph || "", s.testL || "", s.testR || "", s.libido || "", (s.findings || []).join(", "), r.fit || "", bdRxOf(r).map(v => `${v.date}: ${v.td || ""} – ${String(v.rx || "").replace(/\n/g, "; ")}`).join(" | "), r.tx || "", r.next || "", r.vet || "", r.notes || ""]; })];
 }
 function bdOverView(body){
-  const H = bdHorses();
+  const H0 = bdHorses(), H = H0.filter(h => { if (!BD_Q) return true; const ps = bdPreg(h), r = bdRecs().find(x => bdIsH(h, x));
+    return bdMatch(h.listNo, h.pid, h.name, h.nameEn, hTypeTxt(h), bdPregLine(ps), ps.pregnant ? "pregnant" : "", ps.stallion, r ? [bdFindings(r), r.date, dshow(r.date), r.next, r.fit] : ""); });
+  bdNote(H.length, H0.length, "horses");
   body.innerHTML = `<div class="panel"><div class="tbl"><table><thead><tr><th>No.</th><th>Horse</th><th>Type</th><th>Last check-up</th><th>Latest findings</th><th>Pregnancy / foaling</th><th>Fitness</th><th>Next check</th><th></th></tr></thead>
     <tbody>${H.map(h => { const L = bdOfHorse(h), r = L[0], k = bdKind(h) || (r && r.kind) || "", lastPreg = L.find(x => x.preg), due = r && r.next && r.next <= today();
-      const preg = lastPreg ? (lastPreg.preg === "Pregnant" ? "Pregnant" + (lastPreg.coverDate ? " – foaling ≈ " + dshow(bdAddDays(lastPreg.coverDate, BD_GEST)) : "") : "Non-pregnant") + ` (${dshow(lastPreg.date)})` : "";
+      const ps = bdPreg(h), preg = bdPregLine(ps);
       return `<tr><td>${esc(h.listNo || "")}</td><td><b class="ar">${esc(fdHName(h))}</b>${h.pid ? `<div class="small muted">ID ${esc(h.pid)}</div>` : ""}</td><td>${k === "mare" ? "Mare" : k === "stallion" ? "Stallion" : '<span class="muted small">sex not set</span>'}</td>
-        <td>${r ? esc(dshow(r.date)) : '<span class="muted">none</span>'}</td><td class="small">${r ? esc(bdFindings(r).filter(f => !BD_FIT.includes(f)).join(" · ")) : ""}</td><td class="small">${esc(preg)}</td>
+        <td>${r ? esc(dshow(r.date)) : '<span class="muted">none</span>'}</td><td class="small">${r ? esc(bdFindings(r).filter(f => !BD_FIT.includes(f)).join(" · ")) : ""}</td><td class="small${ps.pregnant ? " fdred" : ""}">${esc(preg)}</td>
         <td${r && r.fit === "Not fit for breeding" ? ' class="fdred"' : ""}>${esc(r && r.fit || "")}</td><td${due ? ' class="fdred"' : ""}>${esc(r && r.next ? dshow(r.next) : "")}</td>
-        <td style="white-space:nowrap"><button class="small pri" data-bdh="${esc(h._id)}">+ Check-up</button>${L.length ? ` <button class="small" data-bdl="${esc(h.pid || h.name || h.nameEn || "")}">History (${L.length})</button>` : ""}</td></tr>`; }).join("") || `<tr><td colspan="9" class="muted">No mares or stallions in Horses Data yet.</td></tr>`}</tbody></table></div>
+        <td style="white-space:nowrap"><button class="small pri" data-bdh="${esc(h._id)}">+ Check-up</button>${L.length ? ` <button class="small" data-bdl="${esc(h.pid || h.name || h.nameEn || "")}">History (${L.length})</button>` : ""}</td></tr>`; }).join("") || `<tr><td colspan="9" class="muted">${BD_Q ? "No horse matches the search." : "No mares or stallions in Horses Data yet."}</td></tr>`}</tbody></table></div>
     <p class="small muted">Geldings are not listed. A horse's type comes from its Type / Sex in Horses Data. Foaling date ≈ cover date + ${BD_GEST} days.</p></div>`;
   body.querySelectorAll("[data-bdh]").forEach(b => b.onclick = () => { const h = H.find(x => x._id === b.dataset.bdh); editBreeding(null, {horseId:h._id, kind:bdKind(h) || "mare"}); });
   body.querySelectorAll("[data-bdl]").forEach(b => b.onclick = () => { BD_TAB = "list"; BD_Q = b.dataset.bdl; BD_F = ""; render(true); });
@@ -2936,21 +3068,22 @@ const pedName = n => (n && n.n) || "";
 function pedView(body){
   const H = (S.horses || []).slice().sort((a, b) => ((parseFloat(a.listNo) || 1e9) - (parseFloat(b.listNo) || 1e9)) || String(a.name || "").localeCompare(String(b.name || "")));
   const F = (BX().foals || []).slice().sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
-  const q = hk(PED_Q), shown = H.filter(h => !q || [h.name, h.nameEn, h.pid, ...(() => { const p = pedGet(h); return [pedName(p.s), pedName(p.d), pedName(p.s.s), pedName(p.s.d), pedName(p.d.s), pedName(p.d.d)]; })()].some(x => hk(x).includes(q)));
+  const shown = H.filter(h => bdMatch(h.name, h.nameEn, h.pid, h.listNo, (() => { const p = pedGet(h); return [pedName(p.s), pedName(p.d), pedName(p.s.s), pedName(p.s.d), pedName(p.d.s), pedName(p.d.d)]; })())),
+    FS = F.filter(f => bdMatch(f.mare, f.stallion, f.child, f.sex, f.notes, f.date ? dshow(f.date) : ""));
+  bdNote(shown.length + FS.length, H.length + F.length, "horses / foal records");
   const nm = x => x ? `<span class="ar">${esc(x)}</span>` : '<span class="muted">–</span>';
-  body.innerHTML = `<div class="panel"><div class="row"><h3 style="margin:0">🧬 Pedigree Mgt</h3><span class="spacer"></span><input id="pedQ" placeholder="Search horse, sire or dam…" value="${esc(PED_Q)}" style="max-width:260px"><button id="pedX">⬇ Excel</button></div>
+  body.innerHTML = `<div class="panel"><div class="row"><h3 style="margin:0">🧬 Pedigree Mgt</h3><span class="spacer"></span><button id="pedX">⬇ Excel</button></div>
     <p class="small muted" style="margin:6px 0">Each horse's Sire and Dam, their parents, and more generations with “+ Add Sire/Dam parents”. Sire and Dam are copied into Horses Data when you save.</p>
     <div class="tbl"><table><thead><tr><th>No.</th><th>Name of horse (type)</th><th>Sire</th><th>Dam</th><th>Sire's parents (Sire × Dam)</th><th>Dam's parents (Sire × Dam)</th><th class="num">Gen.</th><th></th></tr></thead><tbody>
     ${shown.map(h => { const p = pedGet(h);
       return `<tr><td>${esc(h.listNo || "")}</td><td><b class="ar">${esc(fdHName(h))}</b> <span class="small muted">(${esc(hTypeTxt(h) || "–")})</span></td><td>${nm(pedName(p.s))}</td><td>${nm(pedName(p.d))}</td>
         <td class="small">${pedName(p.s.s) || pedName(p.s.d) ? `${nm(pedName(p.s.s))} × ${nm(pedName(p.s.d))}` : '<span class="muted">–</span>'}</td><td class="small">${pedName(p.d.s) || pedName(p.d.d) ? `${nm(pedName(p.d.s))} × ${nm(pedName(p.d.d))}` : '<span class="muted">–</span>'}</td>
-        <td class="num">${pedGens(p) || ""}</td><td style="white-space:nowrap"><button class="small pri" data-pede="${esc(h._id)}">${pedOf(h._id) ? "Edit" : "+ Pedigree"}</button> <button class="small" data-pedv="${esc(h._id)}" title="Pedigree chart">🌳</button></td></tr>`; }).join("") || `<tr><td colspan="8" class="muted">No horses${PED_Q ? " found" : " in Horses Data yet"}.</td></tr>`}</tbody></table></div></div>
+        <td class="num">${pedGens(p) || ""}</td><td style="white-space:nowrap"><button class="small pri" data-pede="${esc(h._id)}">${pedOf(h._id) ? "Edit" : "+ Pedigree"}</button> <button class="small" data-pedv="${esc(h._id)}" title="Pedigree chart">🌳</button></td></tr>`; }).join("") || `<tr><td colspan="8" class="muted">No horses${BD_Q ? " found" : " in Horses Data yet"}.</td></tr>`}</tbody></table></div></div>
   <div class="panel"><div class="row"><h3 style="margin:0">🐴 Foal Ancestor Mgt</h3><span class="spacer"></span><button class="pri" id="foalAdd">+ Add ancestor</button></div>
     <p class="small muted" style="margin:6px 0">Mare × Stallion → Child. If the child is in Horses Data, its pedigree gets this Sire and Dam (and their saved parents) automatically.</p>
     <div class="tbl"><table><thead><tr><th>Mare</th><th></th><th>Stallion</th><th></th><th>Child</th><th>Born</th><th>Sex</th><th>Notes</th><th></th></tr></thead><tbody>
-    ${F.map(f => `<tr><td>${nm(f.mare)}</td><td class="muted">×</td><td>${nm(f.stallion)}</td><td class="muted">→</td><td><b>${nm(f.child)}</b></td><td>${esc(f.date ? dshow(f.date) : "")}</td><td>${esc(f.sex || "")}</td><td class="small">${esc(f.notes || "")}</td>
-      <td style="white-space:nowrap"><button class="small" data-foale="${esc(f.id)}">Edit</button></td></tr>`).join("") || `<tr><td colspan="9" class="muted">No records yet – press “+ Add ancestor”.</td></tr>`}</tbody></table></div></div>`;
-  const qi = $("#pedQ"); qi.addEventListener("input", e => { PED_Q = e.target.value; const c = e.target.selectionStart; render(true); const n = $("#pedQ"); if (n) { n.focus(); n.setSelectionRange(c, c); } });
+    ${FS.map(f => `<tr><td>${nm(f.mare)}</td><td class="muted">×</td><td>${nm(f.stallion)}</td><td class="muted">→</td><td><b>${nm(f.child)}</b></td><td>${esc(f.date ? dshow(f.date) : "")}</td><td>${esc(f.sex || "")}</td><td class="small">${esc(f.notes || "")}</td>
+      <td style="white-space:nowrap"><button class="small" data-foale="${esc(f.id)}">Edit</button></td></tr>`).join("") || `<tr><td colspan="9" class="muted">${BD_Q && F.length ? "No foal record matches the search." : "No records yet – press “+ Add ancestor”."}</td></tr>`}</tbody></table></div></div>`;
   body.querySelectorAll("[data-pede]").forEach(b => b.onclick = () => editPedigree(b.dataset.pede));
   body.querySelectorAll("[data-pedv]").forEach(b => b.onclick = () => pedChart(b.dataset.pedv));
   body.querySelectorAll("[data-foale]").forEach(b => b.onclick = () => editFoal(b.dataset.foale));
@@ -2959,7 +3092,6 @@ function pedView(body){
     {name:"Pedigree", rows:[["No.","Horse","Type","Sire","Dam","Sire of sire","Dam of sire","Sire of dam","Dam of dam","Generations"], ...H.map(h => { const p = pedGet(h); return [h.listNo || "", fdHName(h), hTypeTxt(h), pedName(p.s), pedName(p.d), pedName(p.s.s), pedName(p.s.d), pedName(p.d.s), pedName(p.d.d), pedGens(p)]; })]},
     {name:"Foal ancestors", rows:[["Mare","Stallion","Child","Born","Sex","Notes"], ...F.map(f => [f.mare || "", f.stallion || "", f.child || "", f.date || "", f.sex || "", f.notes || ""])]}]));
 }
-let PED_Q = "";
 const horseNameList = kind => [...new Set((S.horses || []).filter(h => !kind || bdKind(h) === kind).map(h => h.nameEn || h.name).filter(Boolean))];
 const pedDatalists = () => `<datalist id="dlPedS">${horseNameList("stallion").map(n => `<option value="${esc(n)}">`).join("")}</datalist><datalist id="dlPedD">${horseNameList("mare").map(n => `<option value="${esc(n)}">`).join("")}</datalist><datalist id="dlPedA">${horseNameList().map(n => `<option value="${esc(n)}">`).join("")}</datalist>`;
 function editPedigree(id){
@@ -3041,43 +3173,48 @@ const BP_PROC = ["Natural","AI","Sync and Natural","Sync and AI"];
 const FOAL_WARN = 30; // days before EDD
 const pregList = () => (BX().preg || []).slice().sort((a, b) => ((a.status === "Pregnant") ? 0 : 1) - ((b.status === "Pregnant") ? 0 : 1) || String(a.edd || "").localeCompare(String(b.edd || "")));
 const pregEdd = r => r.edd || (r.conc ? bdAddDays(r.conc, BD_GEST) : "");
-const foalDue = () => pregList().filter(r => r.status === "Pregnant" && pregEdd(r) && daysUntil(pregEdd(r)) <= FOAL_WARN);
+const foalDue = () => [...pregList(), ...bdCkOnly()].filter(r => r.status === "Pregnant" && pregEdd(r) && daysUntil(pregEdd(r)) <= FOAL_WARN).sort((a, b) => String(pregEdd(a)).localeCompare(String(pregEdd(b))));
 const foalWhen = r => { const d = daysUntil(pregEdd(r)); return d < 0 ? `EDD was ${dshow(pregEdd(r))} (${-d} d ago)` : d === 0 ? "EDD today" : `EDD ${dshow(pregEdd(r))} – in ${d} d`; };
 function mareView(body){
-  const R = pregList(), B = (BX().plans || []).slice().sort((a, b) => ((a.status === "Done") - (b.status === "Done")) || String(a.when || "").localeCompare(String(b.when || "")));
+  const R0 = [...pregList(), ...bdCkOnly()], P0 = (BX().plans || []);
+  const R = R0.filter(r => bdMatch(r.name, r.stallion, r.notes, r.status, r.conc, r.edd, r.conc ? dshow(r.conc) : "", pregEdd(r) ? dshow(pregEdd(r)) : "", r.auto ? "check-up" : ""))
+      .sort((a, b) => ((a.status === "Pregnant") ? 0 : 1) - ((b.status === "Pregnant") ? 0 : 1) || String(pregEdd(a)).localeCompare(String(pregEdd(b)))),
+    B = P0.filter(p => bdMatch(p.name, p.process, p.stallion, p.status, p.notes, p.when, p.when ? dshow(p.when.slice(0, 10)) : "")).sort((a, b) => ((a.status === "Done") - (b.status === "Done")) || String(a.when || "").localeCompare(String(b.when || "")));
+  bdNote(R.length + B.length, R0.length + P0.length, "records");
   const age = r => { if (!r.conc) return ""; const d = bdDays(r.conc, today()); return d < 0 ? "" : `${d} d (${Math.floor(d / 30.4)} mo)`; };
   body.innerHTML = `<div class="panel"><div class="row"><h3 style="margin:0">🤰 Pregnant mares</h3><span class="spacer"></span><button class="pri" id="pgAdd">+ Pregnant mare</button></div>
-    <p class="small muted" style="margin:6px 0">EDD = date of conception + ${BD_GEST} days (you can change it). The bell notifies ${FOAL_WARN} days (1 month) before the EDD.</p>
+    <p class="small muted" style="margin:6px 0">EDD = date of conception + ${BD_GEST} days (you can change it). The bell notifies ${FOAL_WARN} days (1 month) before the EDD. A mare marked <b>Pregnant</b> in a Check-up appears here by herself (press “Add to list” to keep her EDD and stallion here).</p>
     <div class="tbl"><table><thead><tr><th>Name</th><th>Date of conception</th><th>Pregnant for</th><th>EDD</th><th>Status</th><th>Stallion</th><th>Notes</th><th></th></tr></thead><tbody>
     ${R.map(r => { const d = pregEdd(r) ? daysUntil(pregEdd(r)) : null, soon = r.status === "Pregnant" && d !== null && d <= FOAL_WARN;
       return `<tr class="${r.status !== "Pregnant" ? "muted" : ""}"><td><b class="ar">${esc(r.name || "")}</b></td><td>${esc(r.conc ? dshow(r.conc) : "")}</td><td class="small">${r.status === "Pregnant" ? esc(age(r)) : ""}</td>
         <td${soon ? ' class="fdred"' : ""}><b>${esc(pregEdd(r) ? dshow(pregEdd(r)) : "")}</b>${r.status === "Pregnant" && d !== null ? `<div class="small">${esc(d < 0 ? (-d) + " d past EDD" : "in " + d + " d")}</div>` : ""}</td>
-        <td><span class="pill ${r.status === "Pregnant" ? (soon ? "p-bad" : "p-ok") : "p-n"}">${esc(r.status || "Pregnant")}${r.status === "Foaled" && r.foaled ? " " + esc(dshow(r.foaled)) : ""}</span></td><td>${esc(r.stallion || "")}</td><td class="small">${esc(r.notes || "")}</td>
-        <td style="white-space:nowrap"><button class="small" data-pge="${esc(r.id)}">Edit</button></td></tr>`; }).join("") || `<tr><td colspan="8" class="muted">No pregnant mares yet – press “+ Pregnant mare”.</td></tr>`}</tbody></table></div></div>
+        <td><span class="pill ${r.status === "Pregnant" ? (soon ? "p-bad" : "p-ok") : "p-n"}">${esc(r.status || "Pregnant")}${r.status === "Foaled" && r.foaled ? " " + esc(dshow(r.foaled)) : ""}</span></td><td>${esc(r.stallion || "")}</td><td class="small">${esc(r.notes || (r.auto ? "From check-up " + dshow(r.ckDate) : ""))}</td>
+        <td style="white-space:nowrap">${r.auto ? `<button class="small pri" data-pgck="${esc(r.horseId)}">Add to list</button>` : `<button class="small" data-pge="${esc(r.id)}">Edit</button>`}</td></tr>`; }).join("") || `<tr><td colspan="8" class="muted">${BD_Q ? "No pregnant mare matches the search." : "No pregnant mares yet – press “+ Pregnant mare”."}</td></tr>`}</tbody></table></div></div>
   <div class="panel"><div class="row"><h3 style="margin:0">📅 Breeding plan</h3><span class="spacer"></span><button class="pri" id="bpAdd">+ Breeding plan</button></div>
     <div class="tbl" style="margin-top:8px"><table><thead><tr><th>Name</th><th>Time</th><th>Process</th><th>Stallion</th><th>Status</th><th>Notes</th><th></th></tr></thead><tbody>
     ${B.map(p => { const past = p.status !== "Done" && p.when && p.when.slice(0, 10) < today();
       return `<tr class="${p.status === "Done" ? "muted" : ""}"><td><b class="ar">${esc(p.name || "")}</b></td><td${past ? ' class="fdred"' : ""}>${esc(p.when ? dshow(p.when.slice(0, 10)) + (p.when.length > 10 ? " " + p.when.slice(11, 16) : "") : "")}</td>
         <td><span class="pill p-n">${esc(p.process || "")}</span></td><td>${esc(p.stallion || "")}</td><td>${esc(p.status || "Planned")}</td><td class="small">${esc(p.notes || "")}</td>
-        <td style="white-space:nowrap"><button class="small" data-bpe="${esc(p.id)}">Edit</button></td></tr>`; }).join("") || `<tr><td colspan="7" class="muted">No breeding plan yet – press “+ Breeding plan”.</td></tr>`}</tbody></table></div></div>`;
+        <td style="white-space:nowrap"><button class="small" data-bpe="${esc(p.id)}">Edit</button></td></tr>`; }).join("") || `<tr><td colspan="7" class="muted">${BD_Q && P0.length ? "No plan matches the search." : "No breeding plan yet – press “+ Breeding plan”."}</td></tr>`}</tbody></table></div></div>`;
   $("#pgAdd").onclick = () => editPreg(null); $("#bpAdd").onclick = () => editPlan(null);
   body.querySelectorAll("[data-pge]").forEach(b => b.onclick = () => editPreg(b.dataset.pge));
+  body.querySelectorAll("[data-pgck]").forEach(b => b.onclick = () => editPreg(null, R.find(x => x.auto && x.horseId === b.dataset.pgck)));
   body.querySelectorAll("[data-bpe]").forEach(b => b.onclick = () => editPlan(b.dataset.bpe));
 }
 const mareOpts = sel => `<option value=""></option>${(S.horses || []).filter(h => bdKind(h) === "mare").map(h => `<option value="${esc(h._id)}"${h._id === sel ? " selected" : ""}>${esc(fdHName(h))}</option>`).join("")}`;
-function editPreg(pid){
-  const L = (BX().preg || []).slice(), old = pid ? L.find(r => r.id === pid) : null, r = Object.assign({horseId:"", name:"", conc:"", edd:"", status:"Pregnant", foaled:"", stallion:"", notes:""}, old || {});
+function editPreg(pid, pre){
+  const L = (BX().preg || []).slice(), old = pid ? L.find(r => r.id === pid) : null, r = Object.assign({horseId:"", name:"", conc:"", edd:"", status:"Pregnant", foaled:"", stallion:"", notes:""}, old || pre || {});
   modal(`<h2>🤰 ${old ? "Edit" : "Add"} pregnant mare</h2>
     <div class="grid g3"><label>Mare (Horses Data)<select id="pg_h" data-noother>${mareOpts(r.horseId)}</select></label><label>…or write the name<input id="pg_name" value="${esc(r.horseId ? "" : r.name)}"></label><label>Stallion<input id="pg_st" list="dlPedS" value="${esc(r.stallion)}"></label>
       <label>Date of conception<input type="date" id="pg_conc" value="${esc(r.conc)}"></label><label>EDD (expected foaling)<input type="date" id="pg_edd" value="${esc(pregEdd(r))}"></label>
       <label>Status<select id="pg_status" data-noother>${["Pregnant","Foaled","Lost"].map(x => `<option${x === r.status ? " selected" : ""}>${x}</option>`).join("")}</select></label>
-      <label>Foaling date<input type="date" id="pg_foaled" value="${esc(r.foaled)}"></label><label style="grid-column:span 2">Notes<input id="pg_notes" value="${esc(r.notes)}"></label></div>${pedDatalists()}
+      <label>Foaling / loss date<input type="date" id="pg_foaled" value="${esc(r.foaled)}"></label><label style="grid-column:span 2">Notes<input id="pg_notes" value="${esc(r.notes)}"></label></div>${pedDatalists()}
     <p class="small muted" id="pg_hint" style="margin:6px 0 0"></p>
     <div class="row" style="margin-top:12px">${old ? '<button class="danger" data-act="del">Delete</button>' : ""}<span class="spacer"></span><button data-act="close">Cancel</button><button class="pri" data-act="save">Save</button></div>`, async (act, close) => {
     if (act === "close") return close();
     if (act === "del") return confirmBox("Delete this pregnancy record?", async () => { await bxSave({preg:L.filter(x => x.id !== pid)}); toast("Deleted."); close(); });
     if (act === "save") { const v = k => bg.querySelector("#pg_" + k).value.trim(), hh = (S.horses || []).find(x => x._id === v("h"));
-      const n = {id:pid || bxId(), horseId:hh ? hh._id : "", name:hh ? fdHName(hh) : v("name"), conc:v("conc"), edd:v("edd") || (v("conc") ? bdAddDays(v("conc"), BD_GEST) : ""), status:v("status"), foaled:v("foaled"), stallion:v("st"), notes:v("notes")};
+      const n = {id:pid || bxId(), horseId:hh ? hh._id : "", name:hh ? fdHName(hh) : v("name"), conc:v("conc"), edd:v("edd") || (v("conc") ? bdAddDays(v("conc"), BD_GEST) : ""), status:v("status"), foaled:v("foaled") || (v("status") !== "Pregnant" ? today() : ""), stallion:v("st"), notes:v("notes")};
       if (!n.name) { toast("Choose or write the mare's name."); return; } if (!n.conc && !n.edd) { toast("Write the date of conception."); return; }
       await bxSave({preg:old ? L.map(x => x.id === pid ? n : x) : [...L, n]}); toast("Saved."); close(); }
   });
@@ -3757,7 +3894,7 @@ function bindRx(){
   $("#btnAddInv").onclick = () => { ensureInv(RX, RX.date).push({test:"", date:RX.date, result:""}); saveDraft(); drawInv(); const t = $("#invBox").querySelectorAll('[data-ik="test"]'); if (t.length) t[t.length-1].focus(); };
   $("#btnAddLine").onclick = () => { RX.lines.push({cat:"",med:"",opt:"",ov:{},instr:""}); saveDraft(); drawLines(); refreshRxCalc();
     const nl = $("#ln" + (RX.lines.length - 1)); if (nl) { nl.scrollIntoView({behavior:"smooth", block:"center"}); const f = nl.querySelector("select,input"); if (f) setTimeout(() => f.focus({preventScroll:true}), 300); } };
-  $("#btnNew").onclick = () => confirmBox("Start a new case? The current form will be cleared (saved cases stay in History)." + (PEND.length ? ` ${PEND.length} unsaved photo(s)/video(s) will be removed.` : ""), () => { Object.keys(RX).forEach(k=>delete RX[k]); Object.assign(RX, newRx()); PEND = []; saveDraft(); render(true); });
+  $("#btnNew").onclick = () => confirmBox("Start a new case? The current form will be cleared (saved cases stay in History)." + (PEND.length ? ` ${PEND.length} unsaved photo(s)/video(s) will be removed.` : ""), () => { Object.keys(RX).forEach(k=>delete RX[k]); RX_PREGW = ""; Object.assign(RX, newRx()); PEND = []; saveDraft(); render(true); });
   $("#btnSave").onclick = saveCase;
   $("#btnDl").onclick = downloadRx;
   $("#btnPrint").onclick = printRx; $("#btnPrint2").onclick = printRx;
@@ -3799,7 +3936,13 @@ function showDz(){
   box.innerHTML = d ? `<p><b>Cause:</b> ${esc(d.c||"–")}</p><p><b>Location:</b> ${esc(d.l||"–")}</p><p class="red">Classic sign: ${esc(d.s||"–")}</p><p><b>Basic treatment:</b> ${esc(d.b||"–")}</p><p class="small muted">For reference only – not printed on the prescription.</p>`
                 : `<span class="muted small">Pick a disease to see its cause, location, classic sign and basic treatment (reference only, not printed).</span>`;
 }
-let FOUND_KEY = "", FOUND_T = null, ID_TYPED = 0;
+let FOUND_KEY = "", FOUND_T = null, ID_TYPED = 0, RX_PREGT = null, RX_PREGW = "";
+// pregnant patient in the prescription form: from Breeding Mgt, or marked "Pregnant" in the form itself
+function rxPregState(){ const hr = horseRec(RX), st = hr ? bdPreg(hr, RX.date || today()) : null, manual = RX.type === "Pregnant" || RX.preg === "Yes";
+  return {hr, st, preg:!!(st && st.pregnant) || manual, list:st && st.pregnant ? [{p:{pid:RX.pid, name:RX.name}, st}] : [], extra:st && st.pregnant ? "" : manual ? T2("Marked pregnant in this prescription", "مسجلة حامل في هذه الوصفة") + ": " + pregText(RX) : ""}; }
+function rxPregNotice(hr){ const st = bdPreg(hr, RX.date || today()); if (!st.pregnant || RX_PREGW === hr._id) return; RX_PREGW = hr._id;
+  bdPregAsk([{pid:hr.pid, name:hr.name, nameEn:hr.nameEn}], "rx", {mode:"info", on:RX.date || today()}); }
+function rxPregMedWarn(name){ const P0 = rxPregState(); if (!P0.preg || !name || bdMedPreg(name) === "Safe") return; bdPregPopup({mode:"info", kind:"rx", list:P0.list, items:[name], extra:P0.extra}); }
 document.addEventListener("input", e => { if (e.target && /^f_(pid|name)$/.test(e.target.id)) ID_TYPED = Date.now(); }, true);
 function drawPrev(){
   const box = $("#prevBox"); if (!box) return;
@@ -3824,7 +3967,8 @@ function drawPrev(){
       <div class="av">Available: ${esc(avail.join(" · "))}</div>
       <div class="row small" style="margin-top:6px"><button class="small" id="btnRec">📋 Full patient record</button><a href="${esc(hfLink(RX.pid || (hr && hr.pid) || "", (hr && hr.name) || RX.name))}">🐴 Open Examination Sheet</a>${files.length ? ` · <a href="${esc(hfLink(RX.pid || (hr && hr.pid) || "", (hr && hr.name) || RX.name))}&recs=1">📂 Saved Examination Sheets (${files.length})</a>` : ""}</div></div>`;
     const key = hr ? "h:" + hr._id : "v:" + hk(last.pid || last.name);
-    if (key !== FOUND_KEY) { FOUND_KEY = key; clearTimeout(FOUND_T);
+    if (key !== FOUND_KEY) { FOUND_KEY = key; clearTimeout(FOUND_T); clearTimeout(RX_PREGT);
+      if (hr) RX_PREGT = setTimeout(() => { if (FOUND_KEY === key) rxPregNotice(hr); }, 1100); // pregnant mare found → pop-up warning
       // fills the empty patient boxes by itself from Horses Data (and other saved data); boxes you already typed are kept – "Fill all" replaces them too
       // exact match in Horses Data (same ID or same full name) → asks once "Fill all?"; nothing is filled without Yes
       if (hr && changes.length) FOUND_T = setTimeout(() => { if (FOUND_KEY !== key || document.querySelector(".modal-bg") || Date.now() - ID_TYPED > 6000) return;
@@ -3961,7 +4105,7 @@ function drawLines(){
   RX.lines.forEach((ln, i) => bindPicker("pm"+i,
     q => S.meds.filter(m => q || !ln.cat || m.type === ln.cat).sort((a,b)=>((ln.cat && a.type!==ln.cat)-(ln.cat && b.type!==ln.cat)) || a.name.localeCompare(b.name)).map(m => ({label:m.name, sub:`${m.type||""} · ${stockTxt(m.name)}`, value:m.name})),
     medInfoHTML,
-    v => { ln.med = v; ln.opt = ""; ln.ov = {}; const m = medByName(v); if (m && (!ln.cat || m.type !== ln.cat)) ln.cat = m.type || ""; saveDraft(); drawLines(); refreshRxCalc(); }));
+    v => { ln.med = v; ln.opt = ""; ln.ov = {}; const m = medByName(v); if (m && (!ln.cat || m.type !== ln.cat)) ln.cat = m.type || ""; saveDraft(); drawLines(); refreshRxCalc(); rxPregMedWarn(v); }));
   box.querySelectorAll("[data-reset]").forEach(b => b.onclick = e => { e.preventDefault(); RX.lines[+b.dataset.reset].ov = {}; saveDraft(); drawLines(); refreshRxCalc(); });
   box.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { RX.lines.splice(+b.dataset.del,1); if(!RX.lines.length) RX.lines.push({cat:"",med:"",opt:"",ov:{},instr:""}); saveDraft(); drawLines(); refreshRxCalc(); });
 }
@@ -4064,6 +4208,9 @@ async function saveDraftOnline(){
 async function saveCase(){
   if (!RX.name && !RX.pid) { toast("Type the horse's name or ID first."); return; }
   if (RX.saved) return;
+  { const P0 = rxPregState(); if (P0.preg) { // pregnant patient → warning with every medicine / vaccine / dewormer on this prescription
+      const items = [...new Set([...rxRows().map(r => r.l.med), ...prevAutoList().filter(p => !p.skip).map(p => p.med)])].filter(Boolean);
+      if (!(await bdPregPopup({mode:"gate", kind:"rx", list:P0.list, items, extra:P0.extra}))) return; } }
   const btn = $("#btnSave"); btn.disabled = true;
   try {
     const ref = db.collection("visits").doc();
@@ -5144,6 +5291,17 @@ document.addEventListener("click", e => { if (e.target.closest && e.target.close
 /* v135: Competitions attended & results (saved in the horse record as "competitions"; past and future events) */
 const COMP_LEVELS = ["Local", "International"], COMP_TYPES = ["Show jumping", "Endurance", "Flat racing", "Dressage", "Eventing", "Arabian show / halter", "Polo", "Other"];
 const compList = h => (Array.isArray(h.competitions) ? h.competitions : []).slice().sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+// Breeding Mgt data of this horse, shown on the horse card (pregnancy, last check-ups, fitness, plan, foals)
+function breedSectionHTML(h){
+  const bk = bdKind(h), I = hBreedInfo(h);
+  if (bk === "gelding" && !I.rows.length) return "";
+  const ck = I.L.slice(0, 5).map(r => `<tr><td style="white-space:nowrap">${esc(dshow(r.date))}</td><td class="small">${esc(bdFindings(r).join(" · ") || "–")}</td><td>${esc(r.next ? dshow(r.next) : "")}</td><td><button class="small" data-act="bdEdit:${esc(r._id)}">✎</button></td></tr>`).join("");
+  return `<details class="compbox" style="margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:6px 10px"${I.rows.length ? " open" : ""}>
+    <summary style="cursor:pointer"><b>🐎 ${esc(T2("Breeding data", "بيانات التناسل"))}</b>${I.st.pregnant ? ` <span class="pill p-bad">🤰 ${esc(T2("Pregnant", "حامل"))}</span>` : ""}${I.L.length ? ` <span class="small muted">– ${I.L.length} ${esc(T2("check-up(s)", "فحص"))}</span>` : ""}</summary>
+    ${I.rows.length ? `<div style="margin-top:6px">${I.rows.map(([l, v, c]) => `<div class="kvr2"><span>${esc(l)}</span><b${c ? ` class="${c}"` : ""}>${esc(v)}</b></div>`).join("")}</div>` : `<p class="small muted">${esc(T2("No breeding data yet.", "لا توجد بيانات تناسل بعد."))}</p>`}
+    ${ck ? `<div class="tbl" style="margin-top:6px"><table><thead><tr><th>${esc(T2("Date", "التاريخ"))}</th><th>${esc(T2("Findings", "النتائج"))}</th><th>${esc(T2("Next", "القادم"))}</th><th></th></tr></thead><tbody>${ck}</tbody></table></div>` : ""}
+    <div class="row" style="margin-top:6px"><button class="small pri" data-act="bdAdd">+ ${esc(T2("Check-up", "فحص"))}</button><button class="small" data-act="bdOpen">${esc(T2("Open in Breeding Mgt", "فتح في إدارة التناسل"))}</button></div></details>`;
+}
 function compSectionHTML(h){
   const L0 = compList(h), t0 = today(), fut = L0.filter(c => c.date && c.date >= t0).sort((a, b) => a.date.localeCompare(b.date)), past = L0.filter(c => !c.date || c.date < t0);
   const sum = [fut[0] ? `${T2("Next", "القادم")}: ${dshow(fut[0].date)} ${fut[0].venue || ""}` : "", past[0] ? `${T2("Last", "الأخير")}: ${dshow(past[0].date)} ${past[0].result || ""}` : ""].filter(Boolean).join(" · ");
@@ -5187,6 +5345,7 @@ function showHorseCard(id){
     ["Source", h.source], ["Rider", h.rider], ["Microchip", h.microchip], ["Service", horseSvc(h)], ["Visits", vs.length || ""], ["Last visit", last ? dshow(last.date) + (last.td ? " – " + last.td : "") : ""]]
     .filter(([l, v]) => ["Breed", "Body length (inch)", "Heart girth (inch)"].includes(l) || v !== undefined && v !== null && String(v).trim() !== "");
   modal(`<h2><span class="ar">${esc([h.name, h.nameEn].filter(Boolean).join(" / ") || h.pid || "Horse")}</span></h2>
+    ${bdPreg(h).pregnant ? `<div class="pregwarn" style="margin-top:0">🤰 <b>${esc(bdPregLine(bdPreg(h)))}</b></div>` : ""}
     <div class="hcard">
       <div class="side"><h3>Short info</h3>${info.map(([l, v]) => l === "Breed" ? `<div class="kvr"><span>${esc(l)}</span><b><input id="hcBreed" list="dl_hcbreeds" value="${esc(h.breed || "")}" placeholder="e.g. Thoroughbred" style="width:9em;padding:1px 4px"><datalist id="dl_hcbreeds">${[...new Set([...(L().breeds || []), "Thoroughbred", "Arabian", "Warmblood", "Quarter Horse", "Pony", "Pony cross", "Shetland pony", "Draft"])].map(x => `<option>${esc(x)}</option>`).join("")}</datalist></b></div>` : l === "Body length (inch)" || l === "Heart girth (inch)" ? `<div class="kvr"><span>${esc(l)}</span><b><input id="${l === "Body length (inch)" ? "hcLen" : "hcGirth"}" type="number" step="0.1" data-notr value="${esc(l === "Body length (inch)" ? (h.lengthIn ?? "") : (h.girthIn ?? ""))}" title="Filled from the ⚖ Weight formula (Horses Data › Edit) – can be typed here" style="width:6em;padding:1px 4px"></b></div>` : l === "Remarks on BWT" ? `<div class="kvr"><span>${esc(l)}</span><b><select id="hcBwtRem" data-noother title="${esc(HB.std ? "Standard " + Math.round(HB.std) + " kg – " + HB.method : "Standard BWT " + (HB.need || "needs breed, age, height"))}" style="width:auto;padding:1px 4px"><option value="">${esc("Auto" + (HB.auto ? " – " + HB.auto : ""))}</option>${BWT_REMS.map(x => `<option value="${esc(x)}"${h.bwtRemark === x ? " selected" : ""}>${esc(x)}</option>`).join("")}${h.bwtRemark && !BWT_REMS.includes(h.bwtRemark) ? `<option selected>${esc(h.bwtRemark)}</option>` : ""}</select></b></div>` : `<div class="kvr"><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join("") || '<p class="muted small">No details yet.</p>'}</div>
       <figure>${im ? `<img src="${esc(im.data)}" alt="${esc(cap)}" data-act="zoom">` : '<div class="muted" style="padding:50px 0;border:1px dashed var(--line);border-radius:8px">🐴<br>No photo yet</div>'}
@@ -5196,7 +5355,7 @@ function showHorseCard(id){
         ${mi ? `<img src="${esc(mi.data)}" alt="Marking" data-act="zoomm" style="max-width:100%;border-radius:6px;border:1px solid var(--line);cursor:zoom-in">` : ""}
         <div class="row" style="margin-top:6px"><button class="small" data-act="mark">${mi ? "Change marking photo" : "+ Marking photo / diagram"}</button></div></div>
     </div>
-    ${compSectionHTML(h)}
+    ${breedSectionHTML(h)}${compSectionHTML(h)}
     <div class="row" style="margin-top:12px"><button data-act="photo">📷 ${im ? "Photo / caption" : "+ Photo"}</button>${im ? '<button data-act="dlinfo">⬇ Photo with info</button>' : ""}<button data-act="edit">Edit</button><button data-act="rec">Record</button><button data-act="hf">Examination Sheet</button><button data-act="rx">+ Rx</button><span class="spacer"></span><button class="pri" data-act="close">Close</button></div>`, async (act, close) => {
     const swap = f => { document.querySelectorAll(".modal-bg").forEach(x => x.remove()); f(); };
     if (act === "close") return close();
@@ -5209,6 +5368,9 @@ function showHorseCard(id){
     if (act === "rec") { close(); return openPatient(h.pid || "", h.name || h.nameEn || ""); }
     if (act === "hf") { location.href = hfLink(h.pid || "", h.name || h.nameEn || ""); return; }
     if (act === "rx") { close(); return startRxFor(h.pid || "", h.name || h.nameEn || ""); }
+    if (act === "bdOpen") return swap(() => bdOpenFor(h));
+    if (act === "bdAdd") return swap(() => editBreeding(null, {horseId:id, kind:bdKind(h) || "mare"}));
+    if (act.startsWith("bdEdit:")) return swap(() => editBreeding(act.slice(7)));
     const reopen = () => { document.querySelectorAll(".modal-bg").forEach(x => x.remove()); showHorseCard(id); };
     if (act === "cAdd") return editComp(h, null, reopen);
     if (act.startsWith("cEdit:")) return editComp(h, +act.slice(6), reopen);
@@ -5475,18 +5637,18 @@ function editPrevBulk(kind){
   const H = prevHorses();
   const re = kind === "vacc" ? /vacc|tetan|influenza|rabies|strangles|herpes|ehv|wnv|encephal/i : /anthelm|dewor|worm|ivermect|fenbend|pyrantel|praziq|moxidect|abamect|oxibend|eqvalan/i;
   const drugs = [...new Set([...S.preventive.filter(p => p.kind === kind).map(p => p.drug), ...S.meds.filter(m => re.test([m.type, m.name, m.function, m.indication].join(" "))).map(m => m.name)].filter(Boolean))].sort();
-  const cats = [...new Set(H.map(h => h.cat).filter(Boolean))];
+  const cats = [...new Set(H.map(h => h.cat).filter(Boolean))], PG = H.map(h => bdPreg(bdRef(h)).pregnant);
   modal(`<h2>${kind === "vacc" ? "💉 Vaccination" : "🪱 Deworming"} – many horses at once</h2>
     <div class="grid g4"><label style="grid-column:span 2">Name of drug${kind === "vacc" ? " / vaccine" : ""}<input id="pb_drug" list="pb_drugs" autocomplete="off"></label>
       <label>Given date<input id="pb_given" type="date" value="${today()}"></label><label>Next date<input id="pb_next" type="date"></label>
       <div class="row small" style="grid-column:1/-1;gap:6px">Next date = given date + ${[1,2,3,6,12].map(n => `<button type="button" class="small" data-plus="${n}">${n} mo</button>`).join("")}</div>
       <label style="grid-column:1/-1">Note (same for all)<input id="pb_note" placeholder="Batch no., dose, route…"></label></div>
     <datalist id="pb_drugs">${drugs.map(n => `<option value="${esc(n)}">`).join("")}</datalist>
-    <div class="row" style="margin:10px 0 6px"><b>Horses</b> <span class="small muted" id="pb_n"></span><span class="spacer"></span><input id="pb_q" placeholder="Filter…" style="max-width:160px">
+    <div class="row" style="margin:10px 0 6px"><b>Horses</b> <span class="small muted" id="pb_n"></span><span class="small red" id="pb_pg"></span><span class="spacer"></span><input id="pb_q" placeholder="Filter…" style="max-width:160px">
       <select id="pb_cat" style="max-width:220px"><option value="">All categories</option>${cats.map(c => `<option>${esc(c)}</option>`).join("")}</select>
       <button type="button" class="small" id="pb_all">Select shown</button><button type="button" class="small" id="pb_none">Clear</button></div>
     <div id="pb_list" style="max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 10px">
-      ${H.map((h, i) => `<label class="ckl" data-i="${i}" data-txt="${esc([h.name, h.nameEn, h.pid, h.cat].join(" ").toLowerCase())}" data-cat="${esc(h.cat)}"><input type="checkbox" class="pb_h" value="${i}"> ${h.listNo ? `<span class="small muted">${esc(h.listNo)}.</span> ` : ""}${esc(pLabel(h))}</label>`).join("") || '<span class="muted">No horses – add them in the Horses tab.</span>'}</div>
+      ${H.map((h, i) => `<label class="ckl" data-i="${i}" data-txt="${esc([h.name, h.nameEn, h.pid, h.cat].join(" ").toLowerCase())}" data-cat="${esc(h.cat)}"><input type="checkbox" class="pb_h" value="${i}"> ${h.listNo ? `<span class="small muted">${esc(h.listNo)}.</span> ` : ""}${esc(pLabel(h))}${PG[i] ? ` <span class="pill p-bad" title="Pregnant">🤰</span>` : ""}</label>`).join("") || '<span class="muted">No horses – add them in the Horses tab.</span>'}</div>
     <div class="row" style="margin-top:12px"><span class="spacer"></span><button data-act="close">Cancel</button><button class="pri" data-act="save">Save for selected horses</button></div>`, async (act, close) => {
     if (act === "close") return close();
     if (act !== "save") return;
@@ -5496,20 +5658,23 @@ function editPrevBulk(kind){
     if (!d.drug) { toast("Type the name of the drug."); return; }
     if (!sel.length) { toast("Tick at least one horse."); return; }
     if (d.next && d.given && d.next < d.given) { toast("The next date is before the given date."); return; }
-    confirmBox(`Save ${KLAB[kind].toLowerCase()} “${d.drug}” (given ${d.given ? dshow(d.given) : "–"}${d.next ? ", next " + dshow(d.next) : ""}) for ${sel.length} horse(s)?`, async () => {
-      for (const h of sel) { const rec = Object.assign({}, d, {name:h.name, pid:h.pid}); const ref = db.collection("preventive").doc();
+    let use = sel; // pregnant mares among the ticked horses → pop-up: skip them, give to all, or cancel
+    if (sel.some(h => bdPreg(bdRef(h), d.given || today()).pregnant)) { const r = await bdPregAsk(sel, kind, {mode:"bulk", items:[d.drug], on:d.given || today()}); if (!r) return;
+      if (r === "skip") { use = sel.filter(h => !bdPreg(bdRef(h), d.given || today()).pregnant); if (!use.length) { toast("Only pregnant mares were ticked – nothing saved."); return; } } }
+    confirmBox(`Save ${KLAB[kind].toLowerCase()} “${d.drug}” (given ${d.given ? dshow(d.given) : "–"}${d.next ? ", next " + dshow(d.next) : ""}) for ${use.length} horse(s)${use.length < sel.length ? " (pregnant mares left out)" : ""}?`, async () => {
+      for (const h of use) { const rec = Object.assign({}, d, {name:h.name, pid:h.pid}); const ref = db.collection("preventive").doc();
         await W(() => ref.set(Object.assign({}, rec, {at:new Date().toISOString()}))); if (rec.given) await linkPrev(ref.id, rec); }
-      close(); toast(`Saved for ${sel.length} horse(s).`, 4000);
+      close(); toast(`Saved for ${use.length} horse(s).`, 4000);
     });
   });
   const bg = [...document.querySelectorAll(".modal-bg")].pop(), q = sel => bg.querySelector(sel);
-  const cnt = () => { q("#pb_n").textContent = `${bg.querySelectorAll(".pb_h:checked").length} of ${H.length} ticked`; };
+  const cnt = () => { const t = [...bg.querySelectorAll(".pb_h:checked")]; q("#pb_n").textContent = `${t.length} of ${H.length} ticked`; const np = t.filter(c => PG[+c.value]).length; q("#pb_pg").textContent = np ? `· 🤰 ${np} pregnant` : ""; };
   const filt = () => { const t = q("#pb_q").value.trim().toLowerCase(), c = q("#pb_cat").value;
     bg.querySelectorAll("#pb_list [data-i]").forEach(l => { l.hidden = (t && !l.dataset.txt.includes(t)) || (c && l.dataset.cat !== c); }); };
   q("#pb_q").addEventListener("input", filt); q("#pb_cat").onchange = filt;
   q("#pb_all").onclick = () => { bg.querySelectorAll("#pb_list [data-i]").forEach(l => { if (!l.hidden) l.querySelector("input").checked = true; }); cnt(); };
   q("#pb_none").onclick = () => { bg.querySelectorAll(".pb_h").forEach(c => c.checked = false); cnt(); };
-  bg.querySelectorAll(".pb_h").forEach(c => c.onchange = cnt);
+  bg.querySelectorAll(".pb_h").forEach(c => c.onchange = () => { cnt(); if (c.checked && PG[+c.value]) bdPregAsk([H[+c.value]], kind, {mode:"info", on:q("#pb_given").value || today()}); });
   bg.querySelectorAll("[data-plus]").forEach(b => b.onclick = () => { q("#pb_next").value = addMonths(q("#pb_given").value || today(), +b.dataset.plus); });
   cnt();
 }
@@ -5542,6 +5707,8 @@ function editPrev(kind, r, preset){
     const typed = $("#pr_name").value.trim(), ph = findPH(typed) || (typed ? null : PH.find(h => hk(h.pid) && hk(h.pid) === hk($("#pr_pid").value)) || null), no = $("#pr_no").value.trim();
     const d = {kind, name:ph ? ph.name : typed, pid:$("#pr_pid").value.trim() || (ph ? ph.pid : ""), drug:$("#pr_drug").value.trim(), given:$("#pr_given").value, next:$("#pr_next").value, note:$("#pr_note").value.trim()};
     if (!d.name && !d.pid) { toast("Type the horse's name or ID."); return; }
+    if (d.drug && (isNew || d.drug !== r.drug || d.given !== r.given)) { // pregnant mare → warning before the record is saved
+      const ok = await bdPregAsk([{pid:d.pid, name:d.name, nameEn:ph ? ph.nameEn : ""}], kind, {mode:"gate", items:[d.drug], on:d.given || today()}); if (!ok) return; }
     if (no && (S.horses || []).some(h => String(h.listNo) === no && (!ph || !ph.rec || h._id !== ph.rec._id))) { toast(`No. ${no} is already used by another horse.`); return; }
     if (!ph && typed) { // new horse → add to the Horses list with its number
       const ar = /[؀-ۿ]/.test(typed), key = hDocId(d.pid || typed), id = S.horses.some(h => h._id === key) ? key + "_" + Date.now().toString(36) : key;
@@ -5561,12 +5728,17 @@ function editPrev(kind, r, preset){
   });
   const bg = [...document.querySelectorAll(".modal-bg")].pop();
   bg.querySelectorAll("[data-plus]").forEach(b => b.onclick = () => { bg.querySelector("#pr_next").value = addMonths(bg.querySelector("#pr_given").value || today(), +b.dataset.plus); });
+  const warned = new Set(); // pregnant mare chosen → pop-up warning (once per horse in this form)
+  const pregWarn = h => { const key = hk(h.pid) + "|" + hk(h.name); if (warned.has(key)) return; const on = bg.querySelector("#pr_given").value || today();
+    if (!bdPreg(bdRef({pid:h.pid, name:h.name, nameEn:h.nameEn}), on).pregnant) return; warned.add(key); bdPregAsk([{pid:h.pid, name:h.name, nameEn:h.nameEn}], kind, {mode:"info", on}); };
   const onName = e => { const pid = bg.querySelector("#pr_pid"), noEl = bg.querySelector("#pr_no"), hint = bg.querySelector("#pr_hint"), t = e.target.value.trim(), h = findPH(t);
+    if (h && e.type === "change") pregWarn(h);
     if (h) { if (pLabel(h) !== t && e.type === "change") e.target.value = pLabel(h); if (h.pid && !pid.value) pid.value = h.pid; noEl.value = h.listNo || ""; hint.textContent = h.rec ? "" : "This name is not in the Horses list yet – it will be added with this No.";
       if (!h.pid && !pid.value) { const v = [...S.visits, ...S.preventive].find(x => ofHorse({pid:"", name:h.name}, x) && x.pid); if (v) pid.value = v.pid; } }
     else if (t) { if (!noEl.value || e.type === "change") noEl.value = noEl.value || nextNo(); hint.textContent = `New horse – it will be added to the Horses list as No. ${noEl.value} (change the number if you like).`; }
   };
   bg.querySelector("#pr_name").addEventListener("change", onName); bg.querySelector("#pr_name").addEventListener("input", e => { if (findPH(e.target.value)) onName(e); });
+  if (ph0) setTimeout(() => pregWarn(ph0), 250);
 }
 function patPrev(){
   if (!PAT) return [];
@@ -5836,9 +6008,8 @@ function rxFillData(p, pv, hr, hw){
   put("concKg", fp ? r1(fres.concKg) : last.concKg); put("hayKg", fp ? r1(fres.hayKg) : last.hayKg);
   put("bcs", (hr && N(hr.bcs) !== null ? hr.bcs : "") || (N(f.bcs) !== null ? f.bcs : "") || last.bcs);
   put("bwtRemark", (hr && hr._id && horseBwt(hr).remark) || last.bwtRemark); // Remarks on BWT from Horses Data (typed, else auto from BCS / standard)
-  // pregnancy from Breeding Mgt › Mare Data (status Pregnant, with conception date)
-  if (hid) { const pr = ((BX().preg) || []).filter(r => r.horseId === hid && (r.status || "Pregnant") === "Pregnant" && r.conc).sort((a, b) => String(b.conc).localeCompare(String(a.conc)))[0];
-    if (pr) { const dd = Math.floor((new Date((p.date || today()) + "T00:00:00") - new Date(pr.conc + "T00:00:00")) / 864e5); if (dd >= 0 && dd <= 345) { out.preg = "Yes"; out.pregU = "Days"; out.pregN = String(Math.min(dd, 340)); } } }
+  // pregnancy from Breeding Mgt (check-ups + Mare Data)
+  if (hr) { const ps = bdPreg(hr, p.date || today()); if (ps.pregnant) { out.preg = "Yes"; if (ps.days !== null && ps.days >= 0 && ps.days <= 345) { out.pregU = "Days"; out.pregN = String(Math.min(ps.days, 340)); } } }
   if (pv.length || hr) out.status = "Old";
   return out;
 }
@@ -5847,7 +6018,7 @@ const rxLangName = hr => { if (!hr) return ""; const m = window.LANG && window.L
 function startRxFor(pid, name){
   const p = {pid:(pid||"").trim(), name:(name||"").trim()};
   const pv = S.visits.filter(v => ofHorse(p, v)).sort((a,b) => (b.date||"").localeCompare(a.date||""));
-  const go = () => { Object.keys(RX).forEach(k => delete RX[k]); const hr = horseRec(p), fill = rxFillData(p, pv, hr, hfWeight(p)), ln = rxLangName(hr); if (ln) fill.name = ln;
+  const go = () => { Object.keys(RX).forEach(k => delete RX[k]); RX_PREGW = ""; const hr = horseRec(p), fill = rxFillData(p, pv, hr, hfWeight(p)), ln = rxLangName(hr); if (ln) fill.name = ln;
     Object.assign(RX, newRx(), fill);
     PEND = []; saveDraft(); if (location.hash === "#rx") render(true); else location.hash = "#rx"; toast("Horse details filled – check them before saving."); };
   if (RX.name || RX.complaint || RX.lines.some(l => l.med)) confirmBox("Start a new prescription for this horse? The current form will be replaced.", go); else go();
@@ -6247,7 +6418,7 @@ function horseHub(id){
     <div style="margin-top:8px">
       ${row("🐴", "Horse Info Card", esc([h.weightKg && h.weightKg + " kg", h.bwtRemark || horseBwt(h).auto, h.feedStatus].filter(Boolean).join(" · ")), b("card", "Open", true))}
       ${row("🌾", "Formulation", fp ? esc([fp.status, fp.ratio, fp.hay, fp.conc1].filter(Boolean).join(" · ")) + (ong ? " · " + esc(T2("ongoing", "الحالي")) + ": " + esc(ong.srcTxt) : "") : esc(T2("No saved plan yet", "لا توجد خطة محفوظة بعد")), b("fd", "Open") + b("fdp", "🖨 Print formulation"))}
-      ${bk !== "gelding" ? row("🐎", "Breeding Data", esc(nb ? nb + " " + T2("check-up(s)", "فحص") : T2("No check-ups yet", "لا توجد فحوصات بعد")), b("bd", nb ? "Open" : "+ Add")) : ""}
+      ${bk !== "gelding" ? row("🐎", "Breeding Data", esc(nb ? nb + " " + T2("check-up(s)", "فحص") : T2("No check-ups yet", "لا توجد فحوصات بعد")) + (bdPreg(h).pregnant ? `<br><b class="red">🤰 ${esc(bdPregLine(bdPreg(h)))}</b>` : ""), b("bd", nb ? "Open" : "+ Add")) : ""}
       ${row("💊", "Latest Prescription", lv ? esc(dshow(lv.date) + (lv.td ? " – " + lv.td : "")) + ` · ${vs.length} ${esc(T2("visit(s)", "زيارة"))}` : esc(T2("No prescription yet", "لا توجد وصفة بعد")), (lv ? b("rx1", "Open") : "") + b("rxall", "See all") + b("rxnew", "+ Rx"))}
       ${row("💉", "Vaccination & Deworming Status", `💉 ${esc(vac.state === "none" ? st(vac) : st(vac) + ": " + hPrevText(vac))}<br>🪱 ${esc(dew.state === "none" ? st(dew) : st(dew) + ": " + hPrevText(dew))}`, b("vac", "💉") + b("dew", "🪱"))}
       ${row("⏰", "Due Status", due.length ? due.map(esc).join("<br>") : esc(T2("Nothing due ✔", "لا يوجد مستحق ✔")), "")}
@@ -6258,7 +6429,7 @@ function horseHub(id){
     if (act === "card") return go(() => showHorseCard(id));
     if (act === "fd") return go(() => { fdLoadHorse(id); FD_SCOPE = "one"; FD_TAB = "calc"; if (location.hash !== "#feeding") location.hash = "#feeding"; else render(true); });
     if (act === "fdp") return fdFormPrint(id);
-    if (act === "bd") return go(() => { if (nb) { BD_TAB = "list"; BD_Q = h.pid || h.name || h.nameEn || ""; BD_F = ""; if (location.hash !== "#breeding") location.hash = "#breeding"; else render(true); } else editBreeding(null, {horseId:id, kind:bk || "mare"}); });
+    if (act === "bd") return go(() => { if (nb) bdOpenFor(h); else editBreeding(null, {horseId:id, kind:bk || "mare"}); });
     if (act === "rx1" && lv) return go(() => openVisit(lv._id));
     if (act === "rxall") return go(() => openPatient(h.pid || "", h.name || h.nameEn || ""));
     if (act === "rxnew") return go(() => startRxFor(h.pid || "", h.name || h.nameEn || ""));
@@ -6548,7 +6719,7 @@ const HORD = () => ((S.horseCols && Array.isArray(S.horseCols.order)) ? S.horseC
 const saveHorseCols = (cols, hidden = HHIDE(), order = HORD()) => W(() => db.doc("config/horseCols").set({cols, hidden, order, updatedAt:new Date().toISOString()}));
 let HARR = false; // Horses table: arrange mode (move columns / rows)
 // built-in columns of the Horses table (Photo and the buttons are always shown)
-const HBASE = [["listNo","No."],["pid","Patient ID"],["name","Name"],["nameEn","English"],["sex","Type / Sex"],["breed","Breed"],["born","Born"],["age","Age"],["weightKg","BWT kg"],["source","Source"],["category","Category / purpose"],["service","Service"],["sire","Sire"],["dam","Dam"],["hoofShoeing","Hoof condition"],["visits","Visits"]];
+const HBASE = [["listNo","No."],["pid","Patient ID"],["name","Name"],["nameEn","English"],["sex","Type / Sex"],["breed","Breed"],["born","Born"],["age","Age"],["weightKg","BWT kg"],["source","Source"],["category","Category / purpose"],["service","Service"],["preg","Pregnancy / breeding"],["sire","Sire"],["dam","Dam"],["hoofShoeing","Hoof condition"],["visits","Visits"]];
 function editHorseCol(i){
   const cols = HCOLS().map(c => ({...c})), c = i >= 0 ? cols[i] : {label:"", type:"text", opts:[]};
   modal(`<h2>${i >= 0 ? "Edit column – " + esc(c.label) : "Add a column for all horses"}</h2>
@@ -6751,7 +6922,7 @@ function hTabs(){
 }
 const HDET = [["listNo","No."],["pid","Patient ID"],["name","Name (Arabic)"],["nameEn","Name (English)"],["sex","Type / Sex"],["breed","Breed"],["born","Born"],["age","Age"],
   ["weightKg","Body weight"],["heightCm","Height"],["bcs","Body condition score"],["feedStatus","Feeding status"],["workStatus","Job Status"],["syce","Syce Name"],
-  ["source","Source"],["category","Category / purpose"],["service","Service"],["color","Color"],["marks","Markings"],["teeth","Teeth"],["hoofShoeing","Hoof condition"],["limb","Limb"],["shoeType","Shoeing type"],["shoeDate","Date of shoeing"],["trimming","Trimming (hoof / sole / frog)"],["sire","Sire"],["dam","Dam"],
+  ["source","Source"],["category","Category / purpose"],["service","Service"],["preg","Pregnancy / breeding"],["color","Color"],["marks","Markings"],["teeth","Teeth"],["hoofShoeing","Hoof condition"],["limb","Limb"],["shoeType","Shoeing type"],["shoeDate","Date of shoeing"],["trimming","Trimming (hoof / sole / frog)"],["sire","Sire"],["dam","Dam"],
   ["rider","Rider"],["microchip","Microchip No."],["militaryNo","Military No."],["visits","Visits"]];
 function hFieldVal(h, k){
   if ((k === "sire" || k === "dam") && !h[k]) { const p = pedOf(h._id); const v = p && pedName(p[k === "sire" ? "s" : "d"]); if (v) return v; }
@@ -6764,6 +6935,7 @@ function hFieldVal(h, k){
     case "heightCm": return heightShow(h.heightCm);
     case "bcs": { if (h.bcs === undefined || h.bcs === null || h.bcs === "") return ""; const b = bcsRow(h.bcs); return h.bcs + (b ? " – " + b.class : ""); }
     case "service": { const v = horseSvc(h); return v === "Not available" ? "" : v; }
+    case "preg": return hBreedShort(h);
     case "marks": return [h.headMark, h.bodyMark, h.legMark, horseMarking(h)].filter(Boolean).join(" · ");
     case "aliases": return Array.isArray(h.aliases) ? h.aliases.join(", ") : (h.aliases || "");
     case "visits": { const n = S.visits.filter(v => ofHorse({pid:h.pid || "", name:h.name || h.nameEn || ""}, v)).length; return n ? String(n) : ""; }
@@ -6788,23 +6960,23 @@ function hItem(h){
     <div class="hhead"><button type="button" class="hthumb" data-hx="${id}" aria-label="Show details">${im ? `<img src="${esc(im.data)}" alt="">` : "🐴"}</button>
       <button type="button" class="hname" data-hx="${id}"><b class="ar">${esc(h.name || h.nameEn || h.pid || "—")}</b>${h.nameEn && h.name ? `<span>${esc(h.nameEn)}</span>` : ""}${sub ? `<small>${esc(sub)}</small>` : ""}</button>
       ${HARR ? `<button class="small" data-rmv="${id}:-1" title="Move up" aria-label="Move up">▲</button><button class="small" data-rmv="${id}:1" title="Move down" aria-label="Move down">▼</button>` : ""}
-      <span class="hchev" data-hx="${id}" aria-hidden="true">▾</span></div>
+      ${bdPreg(h).pregnant ? `<span class="pill p-bad" title="${esc(bdPregLine(bdPreg(h)))}">🤰</span>` : ""}<span class="hchev" data-hx="${id}" aria-hidden="true">▾</span></div>
     <div class="hdet"${op ? "" : " hidden"}>${op ? hDetail(h) : ""}</div></div>`;
 }
 function hDetail(h){
   const im = horseImg(h._id), cap = horseCapName(h), id = esc(h._id), ic = identCol();
-  const rows = HDET.map(([k, l]) => [l, hFieldVal(h, k)]).concat(HCOLS().filter(c => !ic || c.key !== ic.key).map(c => [c.label, hcolShow(c, h[c.key])])).filter(([, v]) => String(v ?? "").trim() !== "");
+  const rows = HDET.filter(([k]) => k !== "preg").map(([k, l]) => [l, hFieldVal(h, k)]).concat(hBreedInfo(h).rows).concat(HCOLS().filter(c => !ic || c.key !== ic.key).map(c => [c.label, hcolShow(c, h[c.key])])).filter(([, v]) => String(v ?? "").trim() !== "");
   const pv = [["vacc","Vaccination"],["deworm","Deworming"]].map(([k, l]) => { const st = hPrevState(h, k); return [l, hPrevText(st), st.state]; });
   return `<div class="hdgrid"><figure class="hdph">${im ? `<img src="${esc(im.data)}" alt="${esc(cap)}" data-hz="${id}" title="Open horse card">` : `<div class="medimg-none hdnone" data-hz="${id}">🐴</div>`}
       <figcaption class="hcap"><b class="ar">${esc(cap)}</b></figcaption><button class="small" data-hph="${id}">${im ? "📷 Photo / crop" : "+ Photo"}</button></figure>
-    <div class="hdkv">${rows.map(([l, v]) => `<div><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join("")}${pv.map(([l, v, st]) => `<div><span>${esc(l)}</span><b class="${st === "due" ? "fdred" : st === "none" ? "muted" : ""}">${esc(v)}</b></div>`).join("")}</div></div>
-    <div class="row hdbtn"><button class="small" data-he="${id}">Edit</button><button class="small" data-hr="${id}">Record</button><button class="small" data-hf="${id}">Examination Sheet</button><button class="small" data-hn="${id}">+ Rx</button><button class="small" data-hz="${id}">🐴 Horse card</button></div>`;
+    <div class="hdkv">${rows.map(([l, v, c]) => `<div><span>${esc(l)}</span><b${c ? ` class="${c}"` : ""}>${esc(v)}</b></div>`).join("")}${pv.map(([l, v, st]) => `<div><span>${esc(l)}</span><b class="${st === "due" ? "fdred" : st === "none" ? "muted" : ""}">${esc(v)}</b></div>`).join("")}</div></div>
+    <div class="row hdbtn"><button class="small" data-he="${id}">Edit</button><button class="small" data-hr="${id}">Record</button><button class="small" data-hf="${id}">Examination Sheet</button><button class="small" data-hn="${id}">+ Rx</button>${bdKind(h) !== "gelding" ? `<button class="small" data-hbd="${id}">🐎 Breeding</button>` : ""}<button class="small" data-hz="${id}">🐴 Horse card</button></div>`;
 }
 // Summary by Category
 const AGE_BANDS = ["Foal (under 1 y)","1–4 y","5–10 y","11–15 y","16–20 y","Over 20 y"];
 const ageBand = a => a === null ? "" : a < 1 ? AGE_BANDS[0] : a <= 4 ? AGE_BANDS[1] : a <= 10 ? AGE_BANDS[2] : a <= 15 ? AGE_BANDS[3] : a <= 20 ? AGE_BANDS[4] : AGE_BANDS[5];
 function hSumOpts(){
-  return [["all","Name and all data"],["sex","By sex"],["breed","By breed"],["source","By source"],["age","By age"],["category","By category / purpose"],["service","By service"],
+  return [["all","Name and all data"],["sex","By sex"],["breed","By breed"],["source","By source"],["age","By age"],["category","By category / purpose"],["service","By service"],["preg","By pregnancy (mares)"],
     ["feedStatus","By feeding status"],["workStatus","By Job Status"],["syce","By Syce Name"],["shoeType","By shoeing type"],["color","By color"],["bcs","By body condition score"],["overwt","Over weight"],["underwt","Under weight"],["sire","By sire"],["dam","By dam"],
     ["vacc","Vaccinated"],["vaccDue","Due vaccine"],["vaccNon","Non vaccinated"],["dew","Dewormed"],["dewDue","Due deworming"],["dewNon","Non dewormed"],
     ...HCOLS().map(c => ["c:" + c.key, "By " + c.label])];
@@ -6824,6 +6996,9 @@ function hSummaryData(all, k){
   const PREV = {vacc:["vacc","ok"], vaccDue:["vacc","due"], vaccNon:["vacc","none"], dew:["deworm","ok"], dewDue:["deworm","due"], dewNon:["deworm","none"]};
   if (PREV[k]) { const [kind, want] = PREV[k];
     return {type:"prev", kind, rows:all.map(h => ({h, st:hPrevState(h, kind)})).filter(x => x.st.state === want)}; }
+  if (k === "preg") { const G = {"Pregnant":[], "Not pregnant":[], "Not checked yet":[]}, M = all.filter(h => bdKind(h) === "mare");
+    M.forEach(h => { const ps = bdPreg(h); (ps.pregnant ? G["Pregnant"] : ps.known ? G["Not pregnant"] : G["Not checked yet"]).push(h); });
+    return {type:"groups", total:M.length, rows:Object.entries(G).filter(([, v]) => v.length).map(([label, horses]) => ({label, horses, note:label === "Pregnant" ? "From Breeding Mgt (check-ups and Mare Data)" : label === "Not checked yet" ? "No pregnancy result in Breeding Mgt" : ""}))}; }
   if (k === "all") return {type:"all", rows:all};
   // Over / Under weight: the remark of the horse (set in Horses Data, else from the body score – Over wt BCS over 5, Under wt BCS below 4)
   if (k === "overwt" || k === "underwt") { const want = k === "overwt" ? "Over wt" : "Under wt";
@@ -6836,7 +7011,7 @@ function hSummaryData(all, k){
   return {type:"groups", rows:G};
 }
 // small info beside each name in Summary by category: patient ID (serial No. if no ID); Over / Under weight also show kg above / below the Standard BWT
-const hChipInfo = (h, k) => { const a = []; if (h.pid) a.push("ID " + h.pid); else if (h.listNo) a.push(T2("No. ", "رقم ") + h.listNo);
+const hChipInfo = (h, k) => { const a = []; if (k === "preg") { const ps = bdPreg(h); if (ps.pregnant && ps.edd) a.push(T2("foaling ≈ ", "الولادة ≈ ") + dshow(ps.edd)); return a.join(" · "); } if (h.pid) a.push("ID " + h.pid); else if (h.listNo) a.push(T2("No. ", "رقم ") + h.listNo);
   if (k === "age") { const ag = horseAge(h); if (ag !== null) a.push(ag + T2(" yrs", " سنة")); } // exact age beside the name in the age groups
   if (k === "overwt" || k === "underwt") { const B = horseBwt(h), d = N(h.weightKg) && B.std ? Math.round(N(h.weightKg) - B.std) : null; if (d !== null) a.push((d > 0 ? "+" : d < 0 ? "−" : "") + Math.abs(d) + T2(" kg", " كجم")); }
   return a.join(" · "); };
@@ -6844,18 +7019,18 @@ const sumHead = l => { const t = l.replace(/^By /, ""); return t.charAt(0).toUpp
 const hNm = h => [h.nameEn, h.name].filter(Boolean).join(" – ") || h.pid || "—";
 function renderHorseSummary(main, all){
   const opts = hSumOpts(); if (!opts.some(o => o[0] === HSUM)) HSUM = "sex";
-  const label = (opts.find(o => o[0] === HSUM) || [])[1] || "", D = hSummaryData(all, HSUM), id = h => esc(h._id);
+  const label = (opts.find(o => o[0] === HSUM) || [])[1] || "", D = hSummaryData(all, HSUM), id = h => esc(h._id), TOT = D.total ?? all.length;
   const chip = h => `<button type="button" class="small hchip" data-hz="${id(h)}"><span class="ar">${esc(hNm(h))}</span>${D.type === "groups" && hChipInfo(h, HSUM) ? ` <span class="muted" data-notr style="font-weight:400">(${esc(hChipInfo(h, HSUM))})</span>` : ""}</button>`;
   let body = "";
   if (D.type === "groups") body = `<div class="tbl"><table class="hsum"><thead><tr><th>${esc(sumHead(label))}</th><th class="num">Horses</th><th class="num">%</th><th>Names</th></tr></thead><tbody>
-      ${D.rows.map(g => `<tr><td><b>${esc(g.label)}</b>${g.note ? `<div class="small muted">${esc(g.note)}</div>` : ""}</td><td class="num">${g.horses.length}</td><td class="num">${all.length ? Math.round(100 * g.horses.length / all.length) : 0}%</td><td>${g.horses.map(chip).join(" ")}</td></tr>`).join("")}</tbody>
-      <tfoot><tr><td><b>Total</b></td><td class="num"><b>${all.length}</b></td><td></td><td></td></tr></tfoot></table></div>`;
+      ${D.rows.map(g => `<tr><td><b>${esc(g.label)}</b>${g.note ? `<div class="small muted">${esc(g.note)}</div>` : ""}</td><td class="num">${g.horses.length}</td><td class="num">${TOT ? Math.round(100 * g.horses.length / TOT) : 0}%</td><td>${g.horses.map(chip).join(" ")}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><td><b>Total</b></td><td class="num"><b>${TOT}</b></td><td></td><td></td></tr></tfoot></table></div>`;
   else if (D.type === "prev") body = D.rows.length ? `<div class="tbl"><table class="hsum"><thead><tr><th>Horse</th><th>Last given</th><th>${HSUM.endsWith("Non") ? "" : "Next / due"}</th></tr></thead><tbody>
       ${D.rows.map(({h, st}) => `<tr><td>${chip(h)}</td><td class="small">${st.last ? esc([st.last.drug, dshow(st.last.given)].filter(Boolean).join(" – ")) : '<span class="muted">No record</span>'}</td><td class="small${st.state === "due" ? " fdred" : ""}">${st.next ? esc(st.state === "due" ? dueWords(st.next.next) : dshow(st.next.next)) : ""}</td></tr>`).join("")}</tbody></table></div>`
       : `<p class="muted">No horses in this list.</p>`;
   else body = `<div class="tbl"><table class="hsum"><thead><tr><th>Photo</th>${HDET.map(([, l]) => `<th>${esc(l)}</th>`).join("")}<th>Vaccination</th><th>Deworming</th></tr></thead><tbody>
       ${D.rows.map(h => { const im = horseImg(h._id); return `<tr><td>${im ? `<img class="medimg" src="${esc(im.data)}" alt="" data-hz="${id(h)}">` : `<div class="medimg-none" data-hz="${id(h)}" style="cursor:pointer">🐴</div>`}</td>${HDET.map(([k]) => `<td class="small${k === "name" ? " ar" : ""}">${esc(hFieldVal(h, k))}</td>`).join("")}<td class="small">${esc(hPrevText(hPrevState(h, "vacc")))}</td><td class="small">${esc(hPrevText(hPrevState(h, "deworm")))}</td></tr>`; }).join("")}</tbody></table></div>`;
-  const count = D.type === "groups" ? `${D.rows.length} group(s) · ${all.length} horses` : `${D.rows.length} horse(s)`;
+  const count = D.type === "groups" ? `${D.rows.length} group(s) · ${TOT} horses` : `${D.rows.length} horse(s)`;
   main.innerHTML = `<div class="panel"><div class="row"><h2 style="margin:0">Horses Data / بيانات الخيل</h2><span class="spacer"></span><button class="pri" id="hAdd">+ Add horse</button></div>
     ${hTabs()}
     <div class="row" style="margin:8px 0"><label style="flex:1 1 240px;max-width:380px">Summary by<select id="hsumSel">${opts.map(([k, l]) => `<option value="${esc(k)}"${k === HSUM ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
@@ -6866,7 +7041,7 @@ function renderHorseSummary(main, all){
   $("#hAdd").onclick = () => editHorse(null);
   main.querySelectorAll("[data-hv]").forEach(b => b.onclick = () => { HVIEW = b.dataset.hv; try { localStorage.setItem("mec_hview", HVIEW); } catch(e){} render(true); });
   main.querySelectorAll("[data-hz]").forEach(b => b.onclick = () => showHorseCard(b.dataset.hz));
-  const rowsOut = () => D.type === "groups" ? [[sumHead(label), "Horses", "%", "Names"], ...D.rows.map(g => [g.label + (g.note ? " – " + g.note : ""), g.horses.length, all.length ? Math.round(100 * g.horses.length / all.length) : 0, g.horses.map(h => hNm(h) + (hChipInfo(h, HSUM) ? " (" + hChipInfo(h, HSUM) + ")" : "")).join(", ")])]
+  const rowsOut = () => D.type === "groups" ? [[sumHead(label), "Horses", "%", "Names"], ...D.rows.map(g => [g.label + (g.note ? " – " + g.note : ""), g.horses.length, TOT ? Math.round(100 * g.horses.length / TOT) : 0, g.horses.map(h => hNm(h) + (hChipInfo(h, HSUM) ? " (" + hChipInfo(h, HSUM) + ")" : "")).join(", ")])]
     : D.type === "prev" ? [["Horse", "Patient ID", "Last given", "Next / due"], ...D.rows.map(({h, st}) => [hNm(h), h.pid || "", st.last ? [st.last.drug, dshow(st.last.given)].filter(Boolean).join(" – ") : "No record", st.next ? (st.state === "due" ? dueWords(st.next.next) : dshow(st.next.next)) : ""])]
     : [[...HDET.map(([, l]) => l), "Vaccination", "Deworming"], ...D.rows.map(h => [...HDET.map(([k]) => hFieldVal(h, k)), hPrevText(hPrevState(h, "vacc")), hPrevText(hPrevState(h, "deworm"))])];
   $("#hsumX").onclick = () => saveFile(`horses_summary_${HSUM.replace(/\W/g, "_")}_${today()}.xlsx`, makeXlsx([{name:"Summary", rows:rowsOut()}]));
@@ -6920,6 +7095,7 @@ function renderHorses(main){
       case "sire": return `<td class="small">${esc(h.sire||"")}</td>`;
       case "dam": return `<td class="small">${esc(h.dam||"")}</td>`;
       case "hoofShoeing": return `<td class="small">${esc(h.hoofShoeing||"")}</td>`;
+      case "preg": { const ps = bdPreg(h); return `<td class="small${ps.pregnant ? " fdred" : ""}">${esc(hBreedShort(h))}</td>`; }
       case "visits": return `<td class="num">${nv||""}</td>`;
     } return "<td></td>"; };
   const draw = () => { const q = hk(horseQ);
@@ -6952,6 +7128,7 @@ function renderHorses(main){
     root.querySelectorAll("[data-hr]").forEach(b => b.onclick = () => { const h = get(b.dataset.hr); openPatient(h.pid||"", h.name||h.nameEn||""); });
     root.querySelectorAll("[data-hf]").forEach(b => b.onclick = () => { const h = get(b.dataset.hf); location.href = hfLink(h.pid||"", h.name||h.nameEn||""); });
     root.querySelectorAll("[data-hn]").forEach(b => b.onclick = () => { const h = get(b.dataset.hn); startRxFor(h.pid||"", h.name||h.nameEn||""); });
+    root.querySelectorAll("[data-hbd]").forEach(b => b.onclick = () => { const h = get(b.dataset.hbd); if (h) bdOpenFor(h); });
   };
   main.querySelectorAll("[data-hv]").forEach(b => b.onclick = () => { HVIEW = b.dataset.hv; try { localStorage.setItem("mec_hview", HVIEW); } catch(e){} render(true); });
   main.querySelectorAll("[data-hc]").forEach(b => b.onclick = () => { horseC = b.dataset.hc; render(true); });
@@ -6965,8 +7142,8 @@ function renderHorses(main){
   $("#hq").addEventListener("input", e => { horseQ = e.target.value; draw(); });
   $("#hAdd").onclick = () => editHorse(null); $("#hAdd2").onclick = () => editHorse(null);
   $("#hSum").onclick = () => { location.href = "horse-file.html?list=1"; };
-  $("#hXlsx").onclick = () => saveFile(`horses_${today()}.xlsx`, makeXlsx([{name:"Horses", rows:[["No.","Patient ID","Name (Arabic)","Name (English)","Type / Sex","Breed","Birth date","Birth year","Age","Body weight kg","Weight date","Color","Rider","Microchip","Military No.","Source","Category","Notes","Service status","Head mark","Body mark","Leg mark","Other marking","Job Status","Syce Name","Teeth","Hoof condition","Limb","Shoeing type","Date of shoeing","Trimming (hoof / sole / frog)","Sire","Dam",...HCOLS().filter(c => !identCol() || c.key !== identCol().key).map(c => c.label)],
-    ...HORSES_SHOWN.map(h => [h.listNo||"",h.pid||"",h.name||"",h.nameEn||"",h.sex||"",h.breed||"",h.birth||"",h.birthYear||"",horseAge(h)??"",h.weightKg||"",h.weightDate||"",h.color||"",h.rider||"",h.microchip||"",h.militaryNo||"",h.source||"",h.category||"",h.listNotes||"",horseSvc(h),h.headMark||"",h.bodyMark||"",h.legMark||"",horseMarking(h),h.workStatus||"",h.syce||"",h.teeth||"",h.hoofShoeing||"",h.limb||"",h.shoeType||"",h.shoeDate||"",h.trimming||"",hFieldVal(h,"sire"),hFieldVal(h,"dam"),...HCOLS().filter(c => !identCol() || c.key !== identCol().key).map(c => hcolShow(c, h[c.key]))])]}]));
+  $("#hXlsx").onclick = () => saveFile(`horses_${today()}.xlsx`, makeXlsx([{name:"Horses", rows:[["No.","Patient ID","Name (Arabic)","Name (English)","Type / Sex","Breed","Birth date","Birth year","Age","Body weight kg","Weight date","Color","Rider","Microchip","Military No.","Source","Category","Notes","Service status","Head mark","Body mark","Leg mark","Other marking","Job Status","Syce Name","Teeth","Hoof condition","Limb","Shoeing type","Date of shoeing","Trimming (hoof / sole / frog)","Sire","Dam","Pregnancy / breeding",...HCOLS().filter(c => !identCol() || c.key !== identCol().key).map(c => c.label)],
+    ...HORSES_SHOWN.map(h => [h.listNo||"",h.pid||"",h.name||"",h.nameEn||"",h.sex||"",h.breed||"",h.birth||"",h.birthYear||"",horseAge(h)??"",h.weightKg||"",h.weightDate||"",h.color||"",h.rider||"",h.microchip||"",h.militaryNo||"",h.source||"",h.category||"",h.listNotes||"",horseSvc(h),h.headMark||"",h.bodyMark||"",h.legMark||"",horseMarking(h),h.workStatus||"",h.syce||"",h.teeth||"",h.hoofShoeing||"",h.limb||"",h.shoeType||"",h.shoeDate||"",h.trimming||"",hFieldVal(h,"sire"),hFieldVal(h,"dam"),hBreedShort(h),...HCOLS().filter(c => !identCol() || c.key !== identCol().key).map(c => hcolShow(c, h[c.key]))])]}]));
   const sb = $("#hSeed"); if (sb) sb.onclick = seedHorses;
   $("#hAddCol").onclick = () => editHorseCol(-1); $("#hCols").onclick = manageHorseCols; $("#hDup").onclick = findDuplicates;
   draw();
