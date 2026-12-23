@@ -681,13 +681,18 @@ function stockStatus(s){
 
 /* ---------------- dose calculator ---------------- */
 function freqInfo(n){ return (L().freqs||[]).find(f => f.n === n) || null; }
+// v137: medicine dose categories – same groups as the prescription section, plus Other. Foal and Adult use the existing fields.
+const DOSE_CATS = [...["Neonatal", "Foal", "Adult", "Mare"], "Other"];
+const DOSE_NEW = [["N","Neonatal","nBasis","nDose"], ["M","Mare","mBasis","mDose"], ["O","Other","oBasis","oDose"]];
+const doseOptName = d => [d.group, d.cat].filter(Boolean).join(": ") || "Option";
 function doseOptions(medName){
   const m = medByName(medName); if (!m) return [];
   const o = [];
   const sum = (dose,basis,route,freq,days) => `${fmt(dose,3)} ${basis||""}, ${route||""}, ${freq||""}${days?` x ${days} d`:""}`;
   o.push({key:"A", label:"Adult (default) – " + sum(m.aDose,m.aBasis,m.route,m.freq,m.days)});
   if (N(m.fDose) !== null) o.push({key:"F", label:"Foal (default) – " + sum(m.fDose,m.fBasis||m.aBasis,m.route,m.freq,m.days)});
-  S.doses.filter(d => d.med === medName).forEach(d => o.push({key:"D:"+d._id, label:(d.cat||"Option") + " – " + sum(d.dose,d.basis,d.route||m.route,d.freq||m.freq,d.days||m.days)}));
+  DOSE_NEW.forEach(([key, lab, b, f]) => { if (N(m[f]) !== null) o.push({key, label:lab + " (default) – " + sum(m[f], m[b]||m.aBasis, m.route, m.freq, m.days)}); });
+  S.doses.filter(d => d.med === medName).forEach(d => o.push({key:"D:"+d._id, label:doseOptName(d) + " – " + sum(d.dose,d.basis,d.route||m.route,d.freq||m.freq,d.days||m.days)}));
   return o;
 }
 function calcLine(ln, P){
@@ -703,6 +708,7 @@ function calcLine(ln, P){
   let basis, dose, route, freq, days, pmin, pmax;
   if (m) {
     if (o) { basis=o.basis; dose=N(o.dose); route=o.route||m.route; freq=o.freq||m.freq; days=N(o.days)??N(m.days); pmin=N(o.pmin); pmax=N(o.pmax); }
+    else if (DOSE_NEW.some(c => c[0] === src)) { const c = DOSE_NEW.find(x => x[0] === src); basis=m[c[2]]||m.aBasis; dose=N(m[c[3]]); route=m.route; freq=m.freq; days=N(m.days); pmin=null; pmax=null; }
     else if (src === "F") { basis=m.fBasis||m.aBasis; dose=N(m.fDose); route=m.route; freq=m.freq; days=N(m.days); pmin=N(m.fpmin); pmax=N(m.fpmax); }
     else { basis=m.aBasis; dose=N(m.aDose); route=m.route; freq=m.freq; days=N(m.days); pmin=N(m.pmin); pmax=N(m.pmax); }
   } else out.warnings.push("Not in Medicines – enter basis, dose (and concentration for mg doses).");
@@ -1043,19 +1049,20 @@ function bdOverRows(H){
       return [h.listNo || "", h.pid || "", h.name || "", h.nameEn || "", k === "mare" ? "Mare" : k === "stallion" ? "Stallion" : "", L.length, r ? r.date || "" : "", r ? bdFindings(r).filter(f => !BD_FIT.includes(f)).join(" · ") : "", bdPregLine(bdPreg(h)), (r && r.fit) || "", (r && r.next) || ""]; })];
 }
 const bdWithRecs = () => bdHorses().filter(h => bdOfHorse(h).length);
+const bdDlLabel = h => horsePickLabel(h) + " (" + bdOfHorse(h).length + ")";
 function bdDlPanel(){
   if (!BD_DL) return "";
   const H = bdWithRecs(); if (BD_DL.scope === "one" && !H.some(h => h._id === BD_DL.hid)) BD_DL.hid = H[0] ? H[0]._id : "";
   return `<div class="panel"><div class="row" style="align-items:flex-end"><b>Download breeding data</b>
     <button class="${BD_DL.scope === "all" ? "pri" : ""}" data-bddl="all">All horses</button><button class="${BD_DL.scope === "one" ? "pri" : ""}" data-bddl="one">Individual horse</button>
-    ${BD_DL.scope === "one" ? `<label style="max-width:320px">Horse<select id="bdDlH" data-noother>${H.map(h => `<option value="${esc(h._id)}"${h._id === BD_DL.hid ? " selected" : ""}>${esc((h.listNo ? h.listNo + ". " : "") + fdHName(h) + " (" + bdOfHorse(h).length + ")")}</option>`).join("") || "<option value=''>No saved check-ups yet</option>"}</select></label>` : ""}
+    ${BD_DL.scope === "one" ? `<div style="flex:1;max-width:340px"><span class="lbl">Horse</span>${pickerHTML("bdDlH", (h => h ? bdDlLabel(h) : "")(H.find(x => x._id === BD_DL.hid)), H.length ? "Type a horse name or ID…" : "No saved check-ups yet")}</div>` : ""}
     <span class="spacer"></span><button class="pri" id="bdDlX">⬇ Excel</button><button id="bdDlP">🖨 Print / PDF</button><button id="bdDlC">Close</button></div>
     <p class="small muted" style="margin:6px 0 0">${BD_DL.scope === "all" ? `All saved check-ups (${bdRecs().length}) and an overview of every mare and stallion.` : "Every saved check-up of the chosen horse, with findings, treatment and fitness."}</p></div>`;
 }
 function bdDlWire(root){
   if (!BD_DL) return;
   root.querySelectorAll("[data-bddl]").forEach(b => b.onclick = () => { BD_DL.scope = b.dataset.bddl; render(true); });
-  const hs = $("#bdDlH"); if (hs) hs.onchange = e => { BD_DL.hid = e.target.value; };
+  if (BD_DL.scope === "one") bindHorsePick("bdDlH", bdWithRecs(), id => { BD_DL.hid = id; }, [], bdDlLabel);
   $("#bdDlC").onclick = () => { BD_DL = null; render(true); };
   const one = () => (S.horses || []).find(h => h._id === BD_DL.hid);
   $("#bdDlX").onclick = () => {
@@ -1560,8 +1567,9 @@ function fdChTable(rows, dm, print){
 function fdChartView(body){
   const {ok, miss} = fdChartData(), sts = [...new Set(ok.map(r => r.st))]; if (FD_CH.st && !sts.includes(FD_CH.st)) FD_CH.st = "";
   const one = FD_CH.mode === "one"; if (one && !ok.some(r => r.h._id === FD_CH.hid)) FD_CH.hid = ok[0] ? ok[0].h._id : "";
-  const rows = one ? ok.filter(r => r.h._id === FD_CH.hid) : ok.filter(r => !FD_CH.st || r.st === FD_CH.st), dm = FD_CH.dm, u = dm ? "kg DM" : "kg as fed", r1 = rows[0];
-  const title = one && r1 ? fdHName(r1.h) : FD_CH.st || "all feeding statuses";
+  const rows = one ? ok.filter(r => r.h._id === FD_CH.hid) : ok.filter(r => (!FD_CH.st || r.st === FD_CH.st) && fdCatMatch("chart", r.h)), dm = FD_CH.dm, u = dm ? "kg DM" : "kg as fed", r1 = rows[0];
+  const title = one && r1 ? fdHName(r1.h) : (FD_CH.st || "all feeding statuses") + (FD_CAT.chart.c === "all" ? "" : " · " + fdCatLabel("chart"));
+  const missCat = miss.filter(m => fdCatMatch("chart", m.h));
   const detail = r => { const R = r.R, s = R.stdc, st = FST(), v = fdChVals(R, dm), hd = R.lim.hDMf, cd = R.lim.cDMf, div = d => dm ? "" : ` ÷ DM ${fdP(d, 1)}`;
     return `<div class="panel"><h3 style="margin-top:0">Details – ${esc(fdHName(r.h))}</h3><div class="kv">
       <div>Patient ID</div><div>${esc(r.h.pid || "")}</div><div>Body weight</div><div>${fdF(r.inp.bw, 0)} kg</div>
@@ -1574,28 +1582,29 @@ function fdChartView(body){
       <div>Total – minimum / standard</div><div><b>${fdF((v[0] || 0) + (v[2] || 0), 2)} / ${fdF((v[1] || 0) + (v[3] || 0), 2)} ${u}</b></div>
       ${(() => { const o = fdChOng(r, dm); return `<div>Hay / feed – ongoing</div><div>${r.ong ? `<b>${fdF(o[0], 2)} / ${fdF(o[1], 2)} ${u}</b><div class="small muted">${esc(r.ong.srcTxt)}</div>` : '<span class="muted">no data</span>'}</div>`; })()}</div></div>`; };
   body.innerHTML = `<div class="panel"><div class="row" style="align-items:flex-end"><button class="${one ? "" : "pri"}" data-fchm="all">All horses</button><button class="${one ? "pri" : ""}" data-fchm="one">Individual horse</button>
-      ${one ? `<label style="max-width:340px">Horse<select id="fchH" data-noother>${ok.map(r => `<option value="${esc(r.h._id)}"${r.h._id === FD_CH.hid ? " selected" : ""}>${esc((r.h.listNo ? r.h.listNo + ". " : "") + fdHName(r.h))}</option>`).join("") || "<option value=''>No horse with enough data</option>"}</select></label>`
-        : `<label style="max-width:280px">Feeding status<select id="fchSt" data-noother><option value="">All statuses</option>${sts.map(s => `<option value="${esc(s)}"${s === FD_CH.st ? " selected" : ""}>${esc(s)}</option>`).join("")}</select></label>`}
+      ${one ? `<div style="flex:1;max-width:340px"><span class="lbl">Horse</span>${pickerHTML("fchH", r1 ? horsePickLabel(r1.h) : "", ok.length ? "Type a horse name or ID…" : "No horse with enough data")}</div>`
+        : `${fdCatHTML("chart")}<label style="max-width:280px">Feeding status<select id="fchSt" data-noother><option value="">All statuses</option>${sts.map(s => `<option value="${esc(s)}"${s === FD_CH.st ? " selected" : ""}>${esc(s)}</option>`).join("")}</select></label>`}
       <label style="max-width:200px">Amounts<select id="fchDm" data-noother><option value="af">As fed (kg)</option><option value="dm"${dm ? " selected" : ""}>Dry matter (kg DM)</option></select></label>
       <span class="small muted">${rows.length} horse(s)</span><span class="spacer"></span><button id="fchCalc">← Ration calculator (All horses)</button><button id="fchPrint">🖨 Print / PDF</button><button id="fchXlsx">⬇ Excel</button></div>
     <p class="small muted" style="margin:6px 0 0">Per horse per day. <b>Minimum</b> = body weight × 1.5% (DM) × the ratio. <b>Standard</b> = body weight × feed % by body score / status rule × the ratio. <b>Ongoing</b> = what the horse eats now (last saved final plan or typed in the Ration calculator; blank if no data). Ratio, hay and feed are the selections of each feeding status group in <b>Ration calculator → All horses</b>; body weight and body score come from Horses Data (→ Examination Sheet → prescription).</p></div>
   <div class="panel"><h3 style="margin:0">Hay and feed – minimum and standard per day (${u})${one && r1 ? " – " + esc(fdHName(r1.h)) : ""}</h3>${fdChLegend()}
-    <div class="fdchart">${rows.length ? fdChartSvg(rows, dm) : '<p class="muted">No horse has enough saved data yet – add body weight, body score and feeding status in Horses Data.</p>'}<div id="fdTip" class="fdtip" hidden></div></div></div>
+    <div class="fdchart">${rows.length ? fdChartSvg(rows, dm) : '<p class="muted">${!one && ok.length && FD_CAT.chart.c !== "all" ? fdCatEmpty("chart") : "No horse has enough saved data yet – add body weight, body score and feeding status in Horses Data."}</p>'}<div id="fdTip" class="fdtip" hidden></div></div></div>
   ${one && r1 ? detail(r1) : ""}
   ${rows.length && !one ? `<div class="panel"><h3 style="margin-top:0">Table (${u})</h3><div class="tbl">${fdChTable(rows, dm)}</div></div>` : ""}
   ${fdExplainHTML()}
-  ${miss.length && !one ? `<div class="panel"><h3 style="margin:0 0 4px">Not in the chart</h3><p class="small fdred" style="margin:0">${miss.map(m => `<span class="ar">${esc(fdHName(m.h))}</span> (${esc(m.why)})`).join(" · ")}</p></div>` : ""}`;
+  ${missCat.length && !one ? `<div class="panel"><h3 style="margin:0 0 4px">Not in the chart</h3><p class="small fdred" style="margin:0">${missCat.map(m => `<span class="ar">${esc(fdHName(m.h))}</span> (${esc(m.why)})`).join(" · ")}</p></div>` : ""}`;
   body.querySelectorAll("[data-fchm]").forEach(b => b.onclick = () => { FD_CH.mode = b.dataset.fchm; render(true); });
-  const hs = $("#fchH"); if (hs) hs.onchange = e => { FD_CH.hid = e.target.value; render(true); };
+  if (one) bindHorsePick("fchH", ok.map(r => r.h), id => { FD_CH.hid = id; render(true); });
   const ss = $("#fchSt"); if (ss) ss.onchange = e => { FD_CH.st = e.target.value; render(true); };
   $("#fchDm").onchange = e => { FD_CH.dm = e.target.value === "dm"; render(true); };
   $("#fchCalc").onclick = () => { FD_TAB = "calc"; FD_SCOPE = "all"; render(true); };
   $("#fchPrint").onclick = () => openPrint(docPage("Hay and feed chart", `<h1>Hay and feed – minimum and standard per day (${esc(u)})</h1><p>${esc(dshow(today()))} · ${esc(title)} · ${rows.length} horse(s)</p>${fdChLegend(true)}${fdChartSvg(rows, dm, true)}${one ? "" : '<div style="break-before:page"></div>'}${fdChTable(rows, dm, true)}
-    ${miss.length && !one ? `<p style="color:#b00">Not in the chart: ${miss.map(m => esc(fdHName(m.h)) + " (" + esc(m.why) + ")").join(" · ")}</p>` : ""}<p style="margin-top:24px">Veterinarian Doctor: ____________________</p>`));
+    ${missCat.length && !one ? `<p style="color:#b00">Not in the chart: ${missCat.map(m => esc(fdHName(m.h)) + " (" + esc(m.why) + ")").join(" · ")}</p>` : ""}<p style="margin-top:24px">Veterinarian Doctor: ____________________</p>`));
   $("#fchXlsx").onclick = () => { const r2 = v => v == null ? "" : +(+v).toFixed(2);
-    saveFile(`hay_feed_min_standard_${one && r1 ? String(r1.h.nameEn || r1.h.name || r1.h.pid).replace(/[^\w؀-ۿ-]+/g, "_") + "_" : ""}${today()}.xlsx`, makeXlsx([{name:"Min and standard", rows:[["No.","Patient ID","Name","Name (English)","Feeding status","BWT kg","BCS","Ratio","Hay","Feed",`Hay min (${u})`,`Hay standard (${u})`,`Feed min (${u})`,`Feed standard (${u})`,`Total min (${u})`,`Total standard (${u})`,`Hay ongoing (${u})`,`Feed ongoing (${u})`,`Total ongoing (${u})`],
+    saveFile(`hay_feed_min_standard_${one ? "" : fdCatFile("chart")}${one && r1 ? String(r1.h.nameEn || r1.h.name || r1.h.pid).replace(/[^\w؀-ۿ-]+/g, "_") + "_" : ""}${today()}.xlsx`, makeXlsx([{name:"Min and standard", rows:[["No.","Patient ID","Name","Name (English)","Feeding status","BWT kg","BCS","Ratio","Hay","Feed",`Hay min (${u})`,`Hay standard (${u})`,`Feed min (${u})`,`Feed standard (${u})`,`Total min (${u})`,`Total standard (${u})`,`Hay ongoing (${u})`,`Feed ongoing (${u})`,`Total ongoing (${u})`],
       ...rows.map(r => { const v = fdChVals(r.R, dm), o = fdChOng(r, dm), has = o.some(x => x !== null && x !== undefined); return [r.h.listNo || "", r.h.pid || "", r.h.name || "", r.h.nameEn || "", r.st, r.inp.bw ?? "", r.inp.bcs ?? "", r.P.ratio || "", r.R.feeds[0].name || "", r.R.concList.map(c => c.name).join(" + "), ...v.map(r2), r2((v[0] || 0) + (v[2] || 0)), r2((v[1] || 0) + (v[3] || 0)), r2(o[0]), r2(o[1]), has ? r2((o[0] || 0) + (o[1] || 0)) : ""]; }),
-      ...(one ? [] : miss.map(m => [m.h.listNo || "", m.h.pid || "", m.h.name || "", m.h.nameEn || "", m.st, "", "", "", "", m.why]))]}])); };
+      ...(one ? [] : missCatCat.map(m => [m.h.listNo || "", m.h.pid || "", m.h.name || "", m.h.nameEn || "", m.st, "", "", "", "", m.why]))]}])); };
+  fdCatWire("chart");
   const box = body.querySelector(".fdchart"), tip = $("#fdTip");
   if (box) box.querySelectorAll(".fdhit").forEach(el => { const show = ev => { const r = rows[+el.dataset.i], v = fdChVals(r.R, dm);
       tip.innerHTML = `<b>${esc(fdHName(r.h))}</b><div class="small muted">${esc(r.st)} · ${fdF(r.inp.bw, 0)} kg BW</div>${FD_CHS.map(([l], j) => `<div>${esc(l)}: <b>${fdF(v[j], 2)}</b> ${u}</div>`).join("")}${FD_CHO.map(([l], k) => { const o = fdChOng(r, dm)[k]; return `<div>${esc(l)}: ${o === null || o === undefined ? "no data" : "<b>" + fdF(o, 2) + "</b> " + u}</div>`; }).join("")}`;
@@ -1820,19 +1829,21 @@ function fdCalcView(body){
   const H = fdHorses(); if (FD && !H.some(h => h._id === FD.hid)) FD = null;
   const C = FCFG(), st = C.settings;
   const scope = `<label style="max-width:220px">Calculation<select id="fdScope" data-noother><option value="one"${FD_SCOPE === "one" ? " selected" : ""}>Individual horse</option><option value="all"${FD_SCOPE === "all" ? " selected" : ""}>All horses</option></select></label>`;
-  const pfTxt = `<label style="max-width:300px">Print formulation<select id="fdPF" data-noother><option value="all">All horses</option>${H.map(h => `<option value="${esc(h._id)}"${FD && FD.hid === h._id ? " selected" : ""}>${esc((h.listNo ? h.listNo + ". " : "") + fdHName(h))}</option>`).join("")}</select></label><button id="fdPFgo" title="Ongoing / required / short-extra table for the owner">🖨 Print formulation</button>`, scopeTxt = scope + pfTxt;
+  let pfId = FD && FD_SCOPE === "one" ? FD.hid : "all"; const pfH = H.find(h => h._id === pfId);
+  const pfTxt = `<div style="min-width:260px;max-width:320px"><span class="lbl">Print formulation</span>${pickerHTML("fdPF", pfH ? horsePickLabel(pfH) : "All horses", "Type a horse name or ID…")}</div><button id="fdPFgo" title="Ongoing / required / short-extra table for the owner">🖨 Print formulation</button>`, scopeTxt = scope + pfTxt;
   const wireScope = () => { const sc = $("#fdScope"); if (sc) sc.onchange = () => { FD_SCOPE = sc.value; render(true); };
-    const pf = $("#fdPFgo"); if (pf) pf.onclick = () => fdFormPrint($("#fdPF").value); };
+    bindHorsePick("fdPF", H, id => { pfId = id; }, [{label:"All horses", value:"all"}]);
+    const pf = $("#fdPFgo"); if (pf) pf.onclick = () => fdFormPrint(pfId); };
   if (FD_SCOPE === "all") { fdCalcAllView(body, scopeTxt); wireScope(); return; }
   const backBtn = FD_BACK ? `<button id="fdBack" class="pri">← ${esc(T2("Back to All horses", "رجوع إلى كل الخيل"))}</button>` : "";
-  if (!FD) { body.innerHTML = `<div class="panel"><div class="row" style="align-items:flex-end;flex-wrap:wrap">${scope}<label style="flex:1;max-width:420px">Horse<select id="fdH"><option value="">— choose a horse —</option>${H.map(h => `<option value="${esc(h._id)}">${esc((h.listNo ? h.listNo + ". " : "") + fdHName(h) + (h.pid ? " · ID " + h.pid : ""))}</option>`).join("")}</select></label>${pfTxt}</div>
+  if (!FD) { body.innerHTML = `<div class="panel"><div class="row" style="align-items:flex-end;flex-wrap:wrap">${scope}<div style="flex:1;max-width:420px"><span class="lbl">Horse</span>${pickerHTML("fdH", "", "Type a horse name or ID…")}</div>${pfTxt}</div>
     ${H.length ? '<p class="small muted">Choose a horse to start. Its body weight, body score and feeding status are taken from Horses Data – you can complete them here.</p>' : '<p class="muted">No horses yet – add them in Horses Data first.</p>'}</div>`;
-    const s = $("#fdH"); if (s) s.onchange = () => { if (s.value) { fdLoadHorse(s.value); render(true); } }; wireScope(); return; }
+    bindHorsePick("fdH", H, id => { fdLoadHorse(id); render(true); }); wireScope(); return; }
   const h = H.find(x => x._id === FD.hid), I = FD.inp, P = FD.plan, R = feedCalc(I, P);
   const changed = ["bw","bcs","status","height","matureBw"].some(k => String(I[k] ?? "") !== String(fdInputs(h)[k] ?? ""));
   const stat = C.statuses.map(x => x.status), b = bcsRow(I.bcs), SB = bwtStd({hid:h._id, dob:I.dob, heightCm:I.height, lengthIn:h.lengthIn, breed:hBreed(h), matureBw:I.matureBw});
   const pellets = feedsOf("Pellet"), mixes = feedsOf("Concentrate"), hays = feedsOf("Hay");
-  body.innerHTML = `<div class="panel"><div class="row" style="align-items:flex-end;flex-wrap:wrap">${backBtn}${scope}<label style="flex:1;max-width:420px">Horse<select id="fdH">${H.map(x => `<option value="${esc(x._id)}"${x._id === FD.hid ? " selected" : ""}>${esc((x.listNo ? x.listNo + ". " : "") + fdHName(x) + (x.pid ? " · ID " + x.pid : ""))}</option>`).join("")}</select></label>${pfTxt}<button id="fdPrint" title="Print this horse's ration">🖨 Print</button>
+  body.innerHTML = `<div class="panel"><div class="row" style="align-items:flex-end;flex-wrap:wrap">${backBtn}${scope}<div style="flex:1;max-width:420px"><span class="lbl">Horse</span>${pickerHTML("fdH", horsePickLabel(h), "Type a horse name or ID…")}</div>${pfTxt}<button id="fdPrint" title="Print this horse's ration">🖨 Print</button>
       <span class="spacer"></span>${FD.from ? '<span class="pill p-n">Opened from a saved plan</span>' : ""}</div>
     <h3>1. Horse (saved data loaded automatically)</h3>
     <div class="grid g4">
@@ -1895,7 +1906,7 @@ function fdCalcView(body){
   <div id="fdRes"></div>`;
   { const pb = $("#fdPrint"); if (pb) pb.onclick = () => toast("Complete the horse data first."); }
   fdDrawRes(R);
-  const H2 = $("#fdH"); H2.onchange = () => { fdLoadHorse(H2.value); FD_BACK = null; render(true); }; wireScope();
+  bindHorsePick("fdH", H, id => { fdLoadHorse(id); FD_BACK = null; render(true); }); wireScope();
   body.querySelectorAll("[data-fdereq]").forEach(a => a.onclick = e => { e.preventDefault(); fdEnergyRefPopup(FD.inp.status); });
   body.querySelectorAll("[data-fdlab]").forEach(a => a.onclick = e => { e.preventDefault(); fdLabPopup(a.dataset.fdlab); });
   { const bb = $("#fdBack"); if (bb) bb.onclick = () => { // keep the adjustments of this record for the all-horses results and summary
@@ -2318,10 +2329,10 @@ function fdSumView(body){
   const C = FCFG(), H = fdHorses(), stat = C.statuses.map(x => x.status), hays = feedsOf("Hay"), pellets = feedsOf("Pellet"), mixes = feedsOf("Concentrate");
   const rows = H.map(h => { const e = FD_SUM[h._id] || {}, inp = Object.assign(fdInputs(h), e.inp || {}), plan = Object.assign(fdDefaults(), h.feedPlan || {}, e.plan || {});
     return {h, e, inp, plan, R:feedCalc(inp, plan)}; });
-  const q = hk(FD_Q), shown = rows.filter(x => !q || [x.h.name, x.h.nameEn, x.h.pid, x.inp.status].some(v => hk(v).includes(q)));
+  const q = hk(FD_Q), inCat = rows.filter(x => fdCatMatch("sum", x.h)), shown = inCat.filter(x => !q || [x.h.name, x.h.nameEn, x.h.pid, x.inp.status].some(v => hk(v).includes(q)));
   const nEdit = Object.keys(FD_SUM).length;
   const sel = (id, k, list, v, blank) => `<select data-sid="${esc(id)}" data-sk="${k}" style="min-width:90px">${fdOpt(list, v, blank)}</select>`;
-  body.innerHTML = `<div class="panel"><div class="row"><input id="fdQ" placeholder="Filter by name, ID or status…" value="${esc(FD_Q)}" style="max-width:280px"><span class="small muted">${shown.length} horse(s)</span><span class="spacer"></span>
+  body.innerHTML = `<div class="panel"><div class="row">${fdCatHTML("sum")}<input id="fdQ" placeholder="Filter by name, ID or status…" value="${esc(FD_Q)}" style="max-width:280px"><span class="small muted">${shown.length} horse(s)</span><span class="spacer"></span>
     ${nEdit ? `<span class="small" style="color:var(--warn)">${nEdit} horse(s) changed</span><button id="fdSumUndo">Undo changes</button><button class="pri" id="fdSumSave">Save changes as draft</button>` : ""}<button id="fdSumXlsx">⬇ Excel</button></div>
     <p class="small muted" style="margin:6px 0">Every horse with its own choices (blank = Settings default). Change any box to edit; nothing is saved until you press <b>Save changes as draft</b>. Red = out of standard. <b>Open</b> shows the full calculation.</p>
     <div class="tbl"><table class="fdtab fdsum"><thead><tr><th>No.</th><th>Horse</th><th>Feeding status</th><th class="num">BWT kg</th><th>BCS</th><th class="num">Feed % BW rule</th><th>Override %</th><th class="num">% used</th><th>Ratio</th><th>Hay</th><th>Concentrate / pellet</th><th>2nd concentrate</th><th>3rd concentrate</th><th>Basis</th><th class="num">Total DM kg</th><th class="num">Hay kg</th><th class="num">Conc kg</th><th class="num">Total kg as fed</th><th class="num">Req ME MJ</th><th class="num">Supplied ME</th><th class="num">ME %</th><th class="num">Req CP g</th><th class="num">Supplied CP</th><th class="num">CP %</th><th>Supplements</th><th>Roughage</th><th>% BW</th><th>Energy</th><th>CP</th><th>Plan</th><th></th></tr></thead>
@@ -2336,7 +2347,7 @@ function fdSumView(body){
         <td class="num">${fdF(R.req && R.req.me, 1)}</td><td class="num">${fdF(R.cmp.all.me, 1)}</td><td class="num">${fdP(R.pctOf.me, 0)}</td><td class="num">${fdF(R.req && R.req.cp, 0)}</td><td class="num">${fdF(R.cmp.all.cp, 0)}</td><td class="num">${fdP(R.pctOf.cp, 0)}</td>`}
         <td class="small">${mis.length || nd.some(x => x !== "Height") ? "" : esc(suppText(R))}</td><td${fdCls(F.rough)}>${esc(mis.length ? "" : F.rough || "")}</td><td${fdCls(F.pbw)}>${esc(mis.length ? "" : F.pbw || "")}</td><td${fdCls(F.me)}>${esc(mis.length ? "" : F.me || "")}</td><td${fdCls(F.cp)}>${esc(mis.length ? "" : F.cp || "")}</td>
         <td>${h.feedPlan && h.feedPlan.status ? `<span class="pill ${h.feedPlan.status === "Final" ? "p-ok" : "p-n"}">${esc(h.feedPlan.status)}</span>` : '<span class="muted small">not saved</span>'}</td>
-        <td><button class="small" data-fdopen="${esc(id)}">Open</button></td></tr>`; }).join("") || `<tr><td colspan="31" class="muted">No horses.</td></tr>`}</tbody></table></div></div>
+        <td><button class="small" data-fdopen="${esc(id)}">Open</button></td></tr>`; }).join("") || `<tr><td colspan="31" class="muted">${fdCatEmpty("sum")}</td></tr>`}</tbody></table></div></div>
   <div class="panel"><h3 style="margin-top:0">Body condition score</h3>${fdBcsTable()}</div>`;
   $("#fdQ").addEventListener("input", e => { FD_Q = e.target.value; const p = e.target.selectionStart; render(true); const n = $("#fdQ"); if (n) { n.focus(); n.setSelectionRange(p, p); } });
   body.querySelectorAll("[data-sid]").forEach(el => el.onchange = () => { const id = el.dataset.sid, [t, k] = el.dataset.sk.split(":"), e = FD_SUM[id] = FD_SUM[id] || {};
@@ -2350,6 +2361,7 @@ function fdSumView(body){
     if (k === "conc1" && !grp.mode) { const r = rows.find(x => x.h._id === id); if (!(r && r.plan.mode === "both")) grp.mode = feedsOf("Concentrate").includes(el.value) ? "mix" : "pellet"; }
     render(true); });
   body.querySelectorAll("[data-fdopen]").forEach(b => b.onclick = () => { fdLoadHorse(b.dataset.fdopen); const e = FD_SUM[b.dataset.fdopen]; if (e) { Object.assign(FD.inp, e.inp || {}); Object.assign(FD.plan, e.plan || {}); } FD_TAB = "calc"; render(true); window.scrollTo(0, 0); });
+  fdCatWire("sum");
   const u = $("#fdSumUndo"); if (u) u.onclick = () => { FD_SUM = {}; render(true); };
   const sv = $("#fdSumSave"); if (sv) sv.onclick = async () => { let n = 0;
     for (const [id, e] of Object.entries(FD_SUM)) { const r = rows.find(x => x.h._id === id); if (!r) continue;
@@ -2357,8 +2369,8 @@ function fdSumView(body){
       if (!r.R.missing.length) { const rec = fdRecord(r.h, r.inp, r.plan, r.R, "Draft"); await W(() => db.collection("feedingPlans").add(rec)); hp.feedPlan = Object.assign({}, rec.plan, {status:"Draft", savedAt:rec.savedAt}); }
       await saveHorseFields(r.h, hp); n++; }
     FD_SUM = {}; toast(`Saved for ${n} horse(s).`); };
-  $("#fdSumXlsx").onclick = () => saveFile(`feeding_summary_${today()}.xlsx`, makeXlsx([{name:"Feeding summary", rows:[["No.","Patient ID","Name","Name (English)","Feeding status","BWT kg","BCS","BCS class","Feed %BW rule","Override %","Feed %BW used","Ratio","Hay","Basis","Concentrate / pellet","Other concentrates (share %)","Pellet share %","Total DM kg","Hay min-max kg/day","Conc min-max kg/day","Hay kg as fed","Conc kg as fed","Total kg as fed","Req DE MJ","Req ME MJ","Supplied ME MJ","ME % req","Req CP g","Supplied CP g","CP % req","Req Ca g","Supplied Ca g","Supplements","Roughage check","%BW check","Energy check","CP check","Plan status","Notes"],
-    ...rows.map(({h, inp, plan, R}) => [h.listNo || "", h.pid || "", h.name || "", h.nameEn || "", inp.status || "", inp.bw ?? "", inp.bcs ?? "", R.bcsClass, R.rule === null ? "" : +(R.rule * 100).toFixed(2), plan.override ?? "", R.pct == null ? "" : +(R.pct * 100).toFixed(2), plan.ratio, plan.hay, R.basis, plan.conc1, plan.mode === "both" ? fdConcs(plan).map(c => c.name + (c.part !== "" && c.part != null ? " (" + c.part + "%)" : "")).join(", ") : "", plan.mode === "both" ? plan.share : "",
+  $("#fdSumXlsx").onclick = () => saveFile(`feeding_summary_${fdCatFile("sum")}${today()}.xlsx`, makeXlsx([{name:"Feeding summary", rows:[["No.","Patient ID","Name","Name (English)","Feeding status","BWT kg","BCS","BCS class","Feed %BW rule","Override %","Feed %BW used","Ratio","Hay","Basis","Concentrate / pellet","Other concentrates (share %)","Pellet share %","Total DM kg","Hay min-max kg/day","Conc min-max kg/day","Hay kg as fed","Conc kg as fed","Total kg as fed","Req DE MJ","Req ME MJ","Supplied ME MJ","ME % req","Req CP g","Supplied CP g","CP % req","Req Ca g","Supplied Ca g","Supplements","Roughage check","%BW check","Energy check","CP check","Plan status","Notes"],
+    ...inCat.map(({h, inp, plan, R}) => [h.listNo || "", h.pid || "", h.name || "", h.nameEn || "", inp.status || "", inp.bw ?? "", inp.bcs ?? "", R.bcsClass, R.rule === null ? "" : +(R.rule * 100).toFixed(2), plan.override ?? "", R.pct == null ? "" : +(R.pct * 100).toFixed(2), plan.ratio, plan.hay, R.basis, plan.conc1, plan.mode === "both" ? fdConcs(plan).map(c => c.name + (c.part !== "" && c.part != null ? " (" + c.part + "%)" : "")).join(", ") : "", plan.mode === "both" ? plan.share : "",
       +R.totalDM.toFixed(2), R.lim.hayMinAF == null ? "" : R.lim.hayMinAF.toFixed(2) + "-" + R.lim.hayMaxAF.toFixed(2), R.lim.concMinAF == null ? "" : R.lim.concMinAF.toFixed(2) + "-" + R.lim.concMaxAF.toFixed(2), +R.cmp.all.hay.toFixed(2), +R.cmp.all.conc.toFixed(2), +R.cmp.all.total.toFixed(2), R.req ? +R.req.de.toFixed(1) : "", R.req ? +R.req.me.toFixed(1) : "", +R.cmp.all.me.toFixed(1), R.pctOf.me == null ? "" : +(R.pctOf.me * 100).toFixed(0), R.req ? +R.req.cp.toFixed(0) : "", +R.cmp.all.cp.toFixed(0), R.pctOf.cp == null ? "" : +(R.pctOf.cp * 100).toFixed(0),
       R.req ? +R.req.ca.toFixed(1) : "", +R.cmp.feeds.ca.toFixed(1), suppText(R), R.flag.rough || "", R.flag.pbw || "", R.flag.me || "", R.flag.cp || "", (h.feedPlan && h.feedPlan.status) || "", (plan.notes || "") + (R.missing.length ? " Missing: " + R.missing.join(", ") : "")])]}]));
 }
@@ -2426,7 +2438,7 @@ function fdSelPanel(g, gi){
 function fdCalcAllView(body, scope){
   const D = fdAllData(), G = D.groups, ok = G.flatMap(g => g.rows.filter(r => !r.stop));
   body.innerHTML = `<div class="panel"><div class="row" style="align-items:flex-end">${scope}<span class="small muted">${G.length} feeding status group(s) · ${ok.length} horse(s) ready</span><span class="spacer"></span>
-      <label style="max-width:260px">${esc(T2("Selection of parameters", "اختيار المعايير"))}<select id="faPsel" data-noother><option value="all"${FD_PSEL === "all" ? " selected" : ""}>${esc(T2("Same for all groups", "نفسها لكل المجموعات"))}</option><option value="group"${FD_PSEL === "group" ? " selected" : ""}>${esc(T2("Group by group", "مجموعة بمجموعة"))}</option></select></label><button id="faChart">📊 Min &amp; standard chart</button><label style="max-width:300px">Summary output<select id="faMode" data-noother><option value="cmp"${FD_SUMMODE === "cmp" ? " selected" : ""}>Comparison (Ongoing, Required, Short)</option><option value="req"${FD_SUMMODE === "req" ? " selected" : ""}>Only Required / Recommended</option></select></label><label style="max-width:240px">Requirement<select id="faReq" data-noother><option value="std"${FD_SUMREQ === "std" ? " selected" : ""}>Standard requirement</option><option value="min"${FD_SUMREQ === "min" ? " selected" : ""}>Minimum requirement</option><option value="both"${FD_SUMREQ === "both" ? " selected" : ""}>Both standard and minimum</option><option value="grp"${FD_SUMREQ === "grp" ? " selected" : ""}>${esc(T2("Per group (as chosen in each group)", "حسب كل مجموعة (كما اختير)"))}</option></select></label><button class="pri" id="faSum">📄 Generate summary (Print / PDF)</button><button id="faXlsx">⬇ Summary Excel</button><button id="faDraft">Save draft for all</button><button id="faFinal">Save final for all</button></div>
+      <label style="max-width:260px">${esc(T2("Selection of parameters", "اختيار المعايير"))}<select id="faPsel" data-noother><option value="all"${FD_PSEL === "all" ? " selected" : ""}>${esc(T2("Same for all groups", "نفسها لكل المجموعات"))}</option><option value="group"${FD_PSEL === "group" ? " selected" : ""}>${esc(T2("Group by group", "مجموعة بمجموعة"))}</option></select></label><button id="faChart">📊 Min &amp; standard chart</button>${fdCatHTML("gen")}<label style="max-width:300px">Summary output<select id="faMode" data-noother><option value="cmp"${FD_SUMMODE === "cmp" ? " selected" : ""}>Comparison (Ongoing, Required, Short)</option><option value="req"${FD_SUMMODE === "req" ? " selected" : ""}>Only Required / Recommended</option></select></label><label style="max-width:240px">Requirement<select id="faReq" data-noother><option value="std"${FD_SUMREQ === "std" ? " selected" : ""}>Standard requirement</option><option value="min"${FD_SUMREQ === "min" ? " selected" : ""}>Minimum requirement</option><option value="both"${FD_SUMREQ === "both" ? " selected" : ""}>Both standard and minimum</option><option value="grp"${FD_SUMREQ === "grp" ? " selected" : ""}>${esc(T2("Per group (as chosen in each group)", "حسب كل مجموعة (كما اختير)"))}</option></select></label><button class="pri" id="faSum">📄 Generate summary (Print / PDF)</button><button id="faXlsx">⬇ Summary Excel</button><button id="faDraft">Save draft for all</button><button id="faFinal">Save final for all</button></div>
     <p class="small muted" style="margin:6px 0 0">Horses are grouped by their saved feeding status. Set the selections (point 2) for each group. Each horse's own data – body weight, height, body score, age (point 1) – is taken automatically from saved data (Horses Data → Examination Sheet → prescription) and is shown in the generated summary. Horses with missing data are listed and skipped. <a href="#" data-fdereq="1" data-notr>ⓘ ${esc(T2("Energy requirements & references", "احتياجات الطاقة والمراجع"))}</a></p></div>
     ${D.nost.length ? `<div class="panel"><h3 style="margin:0 0 4px">Feeding status not saved</h3><p class="small fdred" style="margin:0">${D.nost.map(x => `<span class="ar">${esc(fdHName(x.h))}</span> (${esc(x.nd.join(", "))}: ${esc(FD_NOD)})`).join(" · ")}</p><p class="small muted" style="margin:4px 0 0">Add the feeding status in Horses Data to include these horses.</p></div>` : ""}
     ${G.length ? (FD_PSEL === "all" ? fdSelPanel({st:"", all:true, P:G[0].P, rows:G.flatMap(g => g.rows)}, 0) + G.map((g, gi) => `<div class="panel fdgrp">${fdGrpHead(g, gi)}${fdGrpResults(g)}</div>`).join("")
@@ -2448,13 +2460,15 @@ function fdCalcAllView(body, scope){
   { const ps = $("#faPsel"); if (ps) ps.onchange = () => { FD_PSEL = ps.value; if (FD_PSEL === "all") FD_ALLP = null; render(true); }; }
   body.querySelectorAll("[data-greq]").forEach(el => el.onchange = () => { FD_GREQ[G[+el.dataset.greq].st] = el.value; render(true); });
   { const fm = $("#faMode"); if (fm) fm.onchange = () => { FD_SUMMODE = fm.value; }; const fq = $("#faReq"); if (fq) fq.onchange = () => { FD_SUMREQ = fq.value; }; }
-  $("#faSum").onclick = () => fdAllPrint(D); $("#faChart").onclick = () => { FD_TAB = "chart"; render(true); window.scrollTo(0, 0); };
+  fdCatWire("gen");
+  const catRun = fn => () => { const C2 = fdCatData(D); if (!C2.groups.length && !C2.nost.length) return toast(fdCatEmpty("gen")); fn(C2); };
+  $("#faSum").onclick = catRun(fdAllPrint); $("#faChart").onclick = () => { FD_TAB = "chart"; render(true); window.scrollTo(0, 0); };
   fdWireHays(body, gi => G[gi].P, () => render(true)); fdWireGs(body, gi => G[gi].P, () => render(true));
   body.querySelectorAll("[data-fdereq]").forEach(a => a.onclick = e => { e.preventDefault(); fdEnergyRefPopup(""); });
   body.querySelectorAll("[data-fdlab]").forEach(a => a.onclick = e => { e.preventDefault(); fdLabPopup(a.dataset.fdlab); });
   body.querySelectorAll("[data-fdopen]").forEach(b => b.onclick = () => { const id = b.dataset.fdopen, g = G.find(x => x.rows.some(r => r.h._id === id)); fdLoadHorse(id);
     if (FD && g) { const base = JSON.parse(JSON.stringify(FD_HOV[id] || g.P)); FD.plan = Object.assign(fdDefaults(), base, {adj:Object.assign({}, base.adj || {})}); FD.grpJSON = JSON.stringify(g.P); }
-    FD_BACK = {y:window.scrollY}; FD_SCOPE = "one"; render(true); window.scrollTo(0, 0); }); $("#faXlsx").onclick = () => fdAllXlsx(D);
+    FD_BACK = {y:window.scrollY}; FD_SCOPE = "one"; render(true); window.scrollTo(0, 0); }); $("#faXlsx").onclick = catRun(fdAllXlsx);
   body.querySelectorAll("[data-fdreset]").forEach(b => b.onclick = () => { delete FD_HOV[b.dataset.fdreset]; render(true); });
 }
 const fdAmt2 = x => x.grams || x.cat === "Supplement" ? fdF(x.used * 1000, x.used * 1000 < 10 ? 1 : 0) + " g" : fdF(x.used, 2) + " kg";
@@ -2513,6 +2527,30 @@ function fdTotalsHTML(D, lvl, both){
       ${items.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(T2(...TY[x.type]))}</td><td style="text-align:right">${x.n}</td><td style="text-align:right">${amt(x.kg, x.type === "s")}</td><td style="text-align:right">${amt(x.kg * 7, x.type === "s")}</td><td style="text-align:right">${amt(x.kg * 30, x.type === "s")}</td></tr>`).join("")}
       ${["h", "f"].filter(t => items.some(x => x.type === t)).map(t => `<tr style="font-weight:bold"><td>${esc(T2("Total " + TY[t][0].toLowerCase(), "إجمالي " + TY[t][1]))}</td><td></td><td></td><td style="text-align:right">${amt(tot(t))}</td><td style="text-align:right">${amt(tot(t) * 7)}</td><td style="text-align:right">${amt(tot(t) * 30)}</td></tr>`).join("")}</tbody></table>`;
 }
+// v137: comparison output – the summary box also totals Ongoing, Required / Recommended and Short / Surplus
+function fdOngTotalsHTML(D, lvl, both){
+  const rows = D.groups.flatMap(g => g.rows.filter(r => !r.stop)), M = new Map(), none = []; let n = 0;
+  const add = (name, type, f, v) => { const k = name + "|" + type; if (!M.has(k)) M.set(k, {name, type, on:0, rq:0}); M.get(k)[f] += v; };
+  rows.forEach(({h, R}) => { const ong = fdOngoing(h); if (!ong) { none.push(fdHName(h)); return; } n++;
+    const lv = typeof lvl === "function" ? lvl(R.inp.status) : lvl;
+    fdRecItems(R, lv).forEach(x => add(x.name, x.kd === "h" ? "h" : x.unit === "g" ? "s" : "f", "rq", x.unit === "g" ? x.v / 1000 : x.v));
+    ong.rows.forEach(x => { if (N(x.c.kg) !== null && x.c.kg > 0) add(x.name || T2("(not named)", "(بدون اسم)"), x.kind === "hay" ? "h" : x.kind === "supp" ? "s" : "f", "on", x.c.kg); }); });
+  const TY = {h:["Hay", "دريس"], f:["Feed", "علف"], s:["Supplement", "مكمل"]}, items = [...M.values()].sort((a, b) => "hfs".indexOf(a.type) - "hfs".indexOf(b.type) || b.rq - a.rq || b.on - a.on);
+  const amt = (kg, sup) => sup && Math.abs(kg) < 1 ? fdF(kg * 1000, 0) + T2(" g", " غ") : fdF(kg, Math.abs(kg) < 10 ? 2 : 1) + T2(" kg", " كجم");
+  const diff = (v, sup) => { if (Math.abs(v) < (sup ? 0.0005 : 0.005)) return `<td style="text-align:right">0</td>`;
+    return `<td style="text-align:right${v < 0 ? ";color:#b00" : ""}">${(v > 0 ? "+" : "−") + amt(Math.abs(v), sup)} ${esc(v > 0 ? T2("surplus", "فائض") : T2("short", "نقص"))}</td>`; };
+  const cells = (o, m, sup) => `<td style="text-align:right">${amt(o.on * m, sup)}</td><td style="text-align:right">${amt(o.rq * m, sup)}</td>${diff((o.on - o.rq) * m, sup)}`;
+  const PER = [[1, "Per day", "يومياً"], [7, "Per week", "أسبوعياً"], [30, "Per month", "شهرياً"]];
+  const title = T2("Ongoing – Required / Recommended – Short / Surplus (" + n + " of " + rows.length + " horse(s))", "الحالي – المطلوب – النقص / الفائض (" + n + " من " + rows.length + " حصان)") + (typeof lvl !== "function" && (both || lvl === "min") ? " – " + T2(...FD_REQL[lvl === "min" ? "min" : "std"]) : "");
+  const missing = none.length ? `<p data-notr style="color:#b00">${esc(T2("Not in this comparison – no ongoing ration saved: ", "غير مشمولة في المقارنة – لا توجد عليقة حالية محفوظة: ") + none.join(", "))}. ${esc(T2("Enter it in Ration calculator → Individual horse → Ongoing ration, or save a final plan.", "أدخلها في حاسبة العليقة ← حصان واحد ← العليقة الحالية، أو احفظ خطة نهائية."))}</p>` : "";
+  if (!n) return `<h2 style="margin:14px 0 6px" data-notr>${esc(title)}</h2>${missing}`;
+  return `<h2 style="margin:14px 0 6px" data-notr>${esc(title)}</h2>
+    <table data-notr style="font-size:10.5px"><thead><tr><th rowspan="2">${esc(T2("Item", "البند"))}</th><th rowspan="2">${esc(T2("Type", "النوع"))}</th>${PER.map(p => `<th colspan="3" style="text-align:center">${esc(T2(p[1], p[2]))}</th>`).join("")}</tr>
+      <tr>${PER.map(() => `<th style="text-align:right">${esc(T2("Ongoing", "الحالي"))}</th><th style="text-align:right">${esc(T2("Required", "المطلوب"))}</th><th style="text-align:right">${esc(T2("Short / Surplus", "النقص / الفائض"))}</th>`).join("")}</tr></thead><tbody>
+    ${items.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(T2(...TY[x.type]))}</td>${PER.map(p => cells(x, p[0], x.type === "s")).join("")}</tr>`).join("")}
+    ${["h", "f"].filter(t => items.some(x => x.type === t)).map(t => { const o = items.filter(x => x.type === t).reduce((a, x) => ({on:a.on + x.on, rq:a.rq + x.rq}), {on:0, rq:0});
+      return `<tr style="font-weight:bold"><td>${esc(T2("Total " + TY[t][0].toLowerCase(), "إجمالي " + TY[t][1]))}</td><td></td>${PER.map(p => cells(o, p[0])).join("")}</tr>`; }).join("")}</tbody></table>${missing}`;
+}
 // one line: Required / Recommended ration per day
 const fdRecTxt = R => { const ar = LMODE() === "ar", am = x => ar ? fdArAmt(fdAmt2(x)) : fdAmt2(x), nm = x => fdArText(x.name); // v116: units, names and separator in the chosen language
   return [fdSplitHay([R.feeds[0]], R).map(x => nm(x) + " " + am(x)).join(" + "), ...R.feeds.slice(1).filter(x => x.used > 0).map(x => nm(x) + " " + am(x)), ...R.supps.filter(x => x.used * 1000 >= 0.05).map(x => nm(x) + " " + am(x))].filter(Boolean).join(ar ? "؛ " : "; ") + " – " + T2("total", "الإجمالي") + " " + fdF(R.cmp.all.total, 2) + (ar ? " كجم" : " kg"); };
@@ -2559,7 +2597,7 @@ function fdAllPrint(D){
         return `<td style="text-align:right${!z && v < 0 ? ";color:#b00" : ""}">${z ? fdF(0, d) : (v > 0 ? "+" : "−") + fdF(Math.abs(v), d) + " " + esc(v > 0 ? T2("surplus", "فائض") : T2("short", "نقص"))}</td>`; };
       const lab = t => `<td><b>${esc(t)}</b></td>`;
       const nR = 1 + LV.length * 2, reqLab = lv => both || lv === "min" ? LT(lv) : T2("Required / Recommended", "المطلوب / الموصى به"), shLab = lv => T2("Short / Surplus", "النقص / الفائض") + (both || lv === "min" ? T2(" vs " + FD_REQL[lv][0].replace(" requirement", "").toLowerCase(), " مقابل " + (lv === "min" ? "الحد الأدنى" : "القياسي")) : "");
-      return `<tr style="border-top:2px solid #999"><td rowspan="${nR}">${esc(h.listNo || "")}</td><td rowspan="${nR}">${hlR(h, inp)}<br><small>${esc(T2("Recommended", "الموصى به"))}: ${rec}</small></td><td rowspan="${nR}">${bw}</td><td rowspan="${nR}">${esc(g.st)}</td>${lab(T2("Ongoing", "الحالي"))}${FD_SUMK.map(([k, , d]) => c(on ? on[k] : null, d)).join("")}</tr>
+      return `<tr style="border-top:2px solid #999"><td rowspan="${nR}">${esc(h.listNo || "")}</td><td rowspan="${nR}">${hlR(h, inp)}<br><small>${esc(T2("Recommended", "الموصى به"))}: ${rec}</small></td><td rowspan="${nR}">${bw}</td><td rowspan="${nR}">${esc(g.st)}</td>${lab(on ? T2("Ongoing", "الحالي") : T2("Ongoing – no data", "الحالي – لا توجد بيانات"))}${FD_SUMK.map(([k, , d]) => c(on ? on[k] : null, d)).join("")}</tr>
         ${LV.map(lv => `<tr>${lab(reqLab(lv))}${FD_SUMK.map(([k, , d]) => c(QS[lv][k], d)).join("")}</tr>`).join("")}
         ${LV.map(lv => `<tr>${lab(shLab(lv))}${FD_SUMK.map(([k, , d]) => dc(k, d, QS[lv])).join("")}</tr>`).join("")}`; }).join("");
     const subRows = mode === "req" ? LV.filter(lv => ST[lv] && ST[lv].n).map(lv => { const o = ST[lv], cl = "text-align:right;font-weight:700;background:#eef3f6";
@@ -2575,12 +2613,13 @@ function fdAllPrint(D){
         sub += SC.map(c => `<th style="text-align:right">${ch(c)}</th>`).join("") + `<th style="text-align:right">${esc(T2("Total kg", "الإجمالي كجم"))}</th>${NK.map(([, l]) => `<th style="text-align:right">${esc(l)}</th>`).join("")}`;
         return top + `<tr>${sub}</tr>`; })() : `<tr><th>No.</th><th>Horse</th><th>BWT</th><th>Feeding status</th><th></th>${FD_SUMK.map(([, l]) => `<th style="text-align:right">${esc(l)}</th>`).join("")}</tr>`}</thead><tbody>${rows}${subRows}</tbody></table>`; }).join("");
   const minNote = (LV.includes("min") || (FD_SUMREQ === "grp" && D.groups.some(g => fdGreq(g.st) === "min"))) ? `<p style="font-size:11px;color:#444" data-notr>${esc(fdMinNote())}</p>` : "";
-  const inner = `<h1>${esc(T2("Feeding summary – all horses" + (mode === "cmp" ? " – ongoing / required / short-surplus" : " – required / recommended") + (both ? " – standard / minimum" : LV[0] === "min" ? " – minimum requirement" : ""), "ملخص التغذية – كل الخيل" + (mode === "cmp" ? " – الحالي / المطلوب / النقص أو الفائض" : " – المطلوب / الموصى به") + (both ? " – القياسي / الحد الأدنى" : LV[0] === "min" ? " – الحد الأدنى للاحتياج" : "")))}</h1><p>${esc(dshow(today()))}</p>${minNote}${groups}
+  const inner = `<h1>${esc(T2("Feeding summary – " + (FD_CAT.gen.c === "all" ? "all horses" : "selected horses") + (mode === "cmp" ? " – ongoing / required / short-surplus" : " – required / recommended") + (both ? " – standard / minimum" : LV[0] === "min" ? " – minimum requirement" : ""), "ملخص التغذية – كل الخيل" + (mode === "cmp" ? " – الحالي / المطلوب / النقص أو الفائض" : " – المطلوب / الموصى به") + (both ? " – القياسي / الحد الأدنى" : LV[0] === "min" ? " – الحد الأدنى للاحتياج" : "")))}</h1><p>${esc(dshow(today()))}${FD_CAT.gen.c === "all" ? "" : " · <b>" + esc(fdCatLabel("gen")) + "</b>"}</p>${minNote}${groups}
     ${D.nost.length ? `<h2 style="margin:18px 0 4px">Feeding status not saved</h2><p style="color:#b00">${D.nost.map(x => esc(fdHName(x.h)) + " (" + esc(x.nd.join(", ")) + ": " + esc(FD_NOD) + ")").join(" · ")}</p>` : ""}
     <div style="break-before:page"></div>
     <h2 style="margin:0 0 6px" data-notr>${esc(T2("Adjustment suggestions (for all horses)", "اقتراحات التعديل (لكل الخيل)"))}</h2><ul data-notr>${fdCommonTips(D).map(x => `<li>${esc(x)}</li>`).join("")}</ul>${fdTimingHTML()}
     <div style="margin-top:14px">${fdExplainHTML(true)}</div>
     <div style="break-before:page"></div>${FD_SUMREQ === "grp" ? fdTotalsHTML(D, st => fdGreq(st), false) : LV.map(lv => fdTotalsHTML(D, lv, both)).join('<div style="height:14px"></div>')}
+    ${mode === "cmp" ? (FD_SUMREQ === "grp" ? fdOngTotalsHTML(D, st => fdGreq(st), false) : LV.map(lv => fdOngTotalsHTML(D, lv, both)).join("")) : ""}
     <p style="margin-top:24px">Veterinarian Doctor: ____________________</p>`;
   openPrint(docPage(T2("Feeding summary all horses", "ملخص التغذية كل الخيل"), inner).replace("</head>", "<style>@page{size:A4 landscape;margin:10mm}body{margin:0}</style></head>"));
 }
@@ -2594,7 +2633,7 @@ function fdAllXlsx(D){
           return [...FD_SUMK.map(([k]) => r2(on(k))), ...FD_SUMK.map(([k]) => r2(q[k] ?? null)), ...FD_SUMK.map(([k]) => on(k) !== null && N(q[k]) !== null ? r2(on(k) - q[k]) : "")]; })() : []), ...(FD_SUMREQ !== "std" ? (() => { const OR = fdOngRows(R, fdOngoing(h)), m = fdMinReq(R), on = k => OR.on && N(OR.on[k]) !== null ? OR.on[k] : null;
           return [...FD_SUMK.map(([k]) => r2(m[k] ?? null)), ...FD_SUMK.map(([k]) => on(k) !== null && N(m[k]) !== null ? r2(on(k) - m[k]) : "")]; })() : [])]); }); });
   D.nost.forEach(({h, inp, nd}) => out.push(["(not saved)", "", h.listNo || "", h.pid || "", h.name || "", h.nameEn || "", "", inp.bw ?? "", "", inp.height ?? "", inp.bcs ?? "", nd.join(", ") + ": " + FD_NOD]));
-  saveFile(`feeding_summary_by_status_${today()}.xlsx`, makeXlsx([{name:"By status", rows:out}]));
+  saveFile(`feeding_summary_by_status_${fdCatFile("gen")}${today()}.xlsx`, makeXlsx([{name:"By status", rows:out}]));
 }
 
 /* ---------- all horses – ration in 3 meals ---------- */
@@ -2607,19 +2646,38 @@ function fdMealRows(){
     const items = stop ? [] : [...fdSplitHay(R.feeds, R), ...R.supps.map(x => Object.assign({grams:true}, x))].filter(x => x.used * 1000 >= 0.05);
     return {h, inp, plan, R, nd, stop, items}; });
 }
-/* v127: 3-meals output category – All horses / Without pony / Only pony / By name(s) (display filter only; no data changed) */
-let FD_MCAT = "all", FD_MNAMES = "";
-const FD_MCATS = [["all","All horses"],["nopony","Without pony"],["pony","Only pony"],["names","By name(s)"]];
-const fdRowPony = r => /Pony$/.test(bwtBreedType(r.inp.breed));
-const fdMNameList = () => FD_MNAMES.split(/[,،;\n]+/).map(x => hk(x.trim())).filter(Boolean);
-function fdMealCat(rows){
-  if (FD_MCAT === "nopony") return rows.filter(r => !fdRowPony(r));
-  if (FD_MCAT === "pony") return rows.filter(fdRowPony);
-  if (FD_MCAT === "names") { const L = fdMNameList(); if (!L.length) return [];
-    return rows.filter(r => L.some(t => [r.h.name, r.h.nameEn, r.h.pid].some(v => { const k = hk(v); return k && (k === t || k.includes(t)); }))); }
-  return rows;
+/* v137: horse category drop-down – Generate summary, All horses summary, 3 meals, Min & standard chart, Saved plans (display / output filter only) */
+const FD_CATS = [["all","All horses","كل الخيل"],["pony","Pony","البوني"],["mare","Mare","الأفراس"],["stallion","Stallion","الفحول"],["geld","Geld","المخصية"],["foal","Foal","الأفلاء"],["names","By name(s)","حسب الاسم"]];
+const FD_CAT = {gen:{c:"all", n:""}, sum:{c:"all", n:""}, meals:{c:"all", n:""}, chart:{c:"all", n:""}, saved:{c:"all", n:""}};
+const FD_CAT_NOPONY = ["nopony","Without pony","بدون البوني"];
+const fdCatList = k => k === "meals" ? [FD_CATS[0], FD_CAT_NOPONY, ...FD_CATS.slice(1)] : FD_CATS;
+const fdIsPony = h => /Pony$/.test(bwtBreedType(hBreed(h)));
+const fdIsFoal = h => { if (/foal|فلو/i.test([h.sex, h.category].filter(Boolean).join(" "))) return true; const a = fdAgeM(fdDob(h)); return a !== null && a >= 0 && a < 12; };
+const fdSexKind = h => bdKind(h) || (/female|أنثى/i.test(String(h.sex || "")) ? "mare" : "");
+const fdNameTerms = k => FD_CAT[k].n.split(/[,،;\n]+/).map(x => hk(x)).filter(Boolean);
+function fdCatMatch(k, h){
+  const c = FD_CAT[k].c;
+  if (c === "all") return true;
+  if (c === "names") return fdNameTerms(k).some(t => [h.name, h.nameEn, h.pid].some(v => { const x = hk(v); return x && x.includes(t); }));
+  if (c === "pony") return fdIsPony(h);
+  if (c === "nopony") return !fdIsPony(h);
+  if (c === "foal") return fdIsFoal(h);
+  return !fdIsFoal(h) && fdSexKind(h) === (c === "geld" ? "gelding" : c);
 }
-const fdMealCatLabel = () => { const c = FD_MCATS.find(x => x[0] === FD_MCAT); return FD_MCAT === "names" ? T2("By name(s)", "حسب الاسم") + ": " + FD_MNAMES.trim() : T2(c[1], {all:"كل الخيل", nopony:"بدون البوني", pony:"البوني فقط"}[FD_MCAT]); };
+const fdCatLabel = k => { const c = fdCatList(k).find(x => x[0] === FD_CAT[k].c); return FD_CAT[k].c === "names" ? T2("By name(s)", "حسب الاسم") + ": " + FD_CAT[k].n.trim() : T2(c[1], c[2]); };
+const fdCatFile = k => FD_CAT[k].c === "all" ? "" : FD_CAT[k].c + "_";
+const fdCatEmpty = k => FD_CAT[k].c === "names" && !fdNameTerms(k).length ? "Type one or more horse names above." : "No horses in this category.";
+const fdCatHTML = k => `<label class="bdchk">Horses <select id="fdCat_${k}" data-noother style="width:auto">${fdCatList(k).map(([v, l]) => `<option value="${v}"${v === FD_CAT[k].c ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>${FD_CAT[k].c === "names" ? `<input id="fdCatN_${k}" placeholder="Type one or more names or IDs, separated by commas" value="${esc(FD_CAT[k].n)}" style="max-width:340px">` : ""}`;
+function fdCatWire(k){
+  const focus = p => { const n = $("#fdCatN_" + k); if (n) { n.focus(); if (p !== undefined) n.setSelectionRange(p, p); } };
+  const sel = $("#fdCat_" + k); if (sel) sel.onchange = () => { FD_CAT[k].c = sel.value; render(true); if (sel.value === "names") focus(); };
+  const inp = $("#fdCatN_" + k); if (inp) inp.addEventListener("input", e => { FD_CAT[k].n = e.target.value; const p = e.target.selectionStart; render(true); focus(p); });
+}
+// Generate summary / Summary Excel: only the chosen horses (their group selections are unchanged)
+function fdCatData(D){
+  if (FD_CAT.gen.c === "all") return D;
+  return {groups:D.groups.map(g => Object.assign({}, g, {rows:g.rows.filter(r => fdCatMatch("gen", r.h))})).filter(g => g.rows.length), nost:D.nost.filter(x => fdCatMatch("gen", x.h))};
+}
 function fdMealGrand(rows){ // v132: grand total of the shown horses (category) – per item, kg or g
   const m = new Map(); let tot = 0, n = 0;
   rows.forEach(r => { if (r.stop) return; n++; tot += r.R.cmp && r.R.cmp.all ? r.R.cmp.all.total : 0;
@@ -2627,9 +2685,9 @@ function fdMealGrand(rows){ // v132: grand total of the shown horses (category) 
   return {items:[...m.values()], tot, n};
 }
 function fdMealsView(body){
-  const T = fdMealTimes(), rows = fdMealRows(), q = hk(FD_Q), shown = fdMealCat(rows).filter(x => !q || [x.h.name, x.h.nameEn, x.h.pid, x.inp.status].some(v => hk(v).includes(q)));
+  const T = fdMealTimes(), rows = fdMealRows(), q = hk(FD_Q), shown = rows.filter(r => fdCatMatch("meals", r.h)).filter(x => !q || [x.h.name, x.h.nameEn, x.h.pid, x.inp.status].some(v => hk(v).includes(q)));
   const cell = (r, k) => r.items.map(x => `<div><span>${esc(x.name)}</span> <b>${fdAmt(x, k)}</b></div>`).join("");
-  body.innerHTML = `<div class="panel"><div class="row"><label class="bdchk">Output <select id="fdMCat" style="width:auto">${FD_MCATS.map(([k, l]) => `<option value="${k}"${k === FD_MCAT ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>${FD_MCAT === "names" ? `<input id="fdMNames" placeholder="Type one or more names or IDs, separated by commas" value="${esc(FD_MNAMES)}" style="max-width:340px">` : ""}<input id="fdQ" placeholder="Filter by name, ID or status…" value="${esc(FD_Q)}" style="max-width:260px"><span class="small muted">${shown.length} horse(s)</span><span class="spacer"></span>
+  body.innerHTML = `<div class="panel"><div class="row">${fdCatHTML("meals")}<input id="fdQ" placeholder="Filter by name, ID or status…" value="${esc(FD_Q)}" style="max-width:260px"><span class="small muted">${shown.length} horse(s)</span><span class="spacer"></span>
       ${T.map((t, i) => `<label class="bdchk">Meal ${i + 1} <input type="time" data-mt="${i}" value="${esc(t)}" style="width:120px"></label>`).join("")}
       <button id="fdMealPrint">🖨 Print / PDF</button><button id="fdMealXlsx">⬇ Excel</button></div>
     <p class="small muted" style="margin:6px 0">Each horse's daily ration (its saved plan; blank = Settings default) divided into 3 equal meals. Body weight, height and feeding status are taken from saved data (Horses Data → Examination Sheet → prescription). Meal times are editable and saved for everyone. Red = concentrate per meal above the maximum.</p>
@@ -2638,12 +2696,11 @@ function fdMealsView(body){
       return `<tr><td>${esc(h.listNo || "")}</td><td><b class="ar">${esc(fdHName(h))}</b>${h.pid ? `<div class="small muted">ID ${esc(h.pid)}</div>` : ""}</td>
         <td class="small">${inp.bw === null ? "" : esc(fdF(inp.bw, 0)) + " kg"}${inp.height === null ? "" : " · " + esc(heightShow(inp.height))}${inp.status ? " · " + esc(inp.status) : ""}${r.nd.length ? `<div class="fdred">${esc(r.nd.join(", "))}: ${esc(FD_NOD)}</div>` : ""}</td>
         ${r.stop ? `<td colspan="4" class="small fdred">${r.nd.some(x => x !== "Height") ? esc(r.nd.filter(x => x !== "Height").join(", ")) + ": " + esc(FD_NOD) : "Add " + esc(R.missing.join(", "))}</td>`
-          : T.map(() => `<td class="small${over ? " fdred" : ""}">${cell(r, 1 / 3)}${over ? `<div>Concentrate ${fdF(cm, 2)} kg &gt; max ${fdF(R.maxMeal, 2)} kg</div>` : ""}</td>`).join("") + `<td class="small">${cell(r, 1)}<div class="muted">Total ${fdF(R.cmp.all.total, 2)} kg as fed</div></td>`}</tr>`; }).join("") || `<tr><td colspan="7" class="muted">${FD_MCAT === "names" && !fdMNameList().length ? "Type one or more horse names above." : "No horses."}</td></tr>`}</tbody>${(() => { const G = fdMealGrand(shown); if (!G.n) return "";
+          : T.map(() => `<td class="small${over ? " fdred" : ""}">${cell(r, 1 / 3)}${over ? `<div>Concentrate ${fdF(cm, 2)} kg &gt; max ${fdF(R.maxMeal, 2)} kg</div>` : ""}</td>`).join("") + `<td class="small">${cell(r, 1)}<div class="muted">Total ${fdF(R.cmp.all.total, 2)} kg as fed</div></td>`}</tr>`; }).join("") || `<tr><td colspan="7" class="muted">${fdCatEmpty("meals")}</td></tr>`}</tbody>${(() => { const G = fdMealGrand(shown); if (!G.n) return "";
       const gc = k => G.items.map(x => `<div><span>${esc(x.name)}</span> <b>${fdAmt(x, k)}</b></div>`).join("");
-      return `<tfoot><tr style="border-top:2px solid var(--line);background:var(--soft)"><td colspan="3"><b>${esc(T2("Grand total", "المجموع الكلي"))}</b><div class="small">${esc(fdMealCatLabel())} · ${G.n} ${esc(T2("horse(s)", "حصان"))}</div></td>${T.map(() => `<td class="small">${gc(1 / 3)}</td>`).join("")}<td class="small">${gc(1)}<div class="muted"><b>${esc(T2("Total", "الإجمالي"))} ${fdF(G.tot, 2)} kg</b> as fed</div></td></tr></tfoot>`; })()}</table></div></div>`;
+      return `<tfoot><tr style="border-top:2px solid var(--line);background:var(--soft)"><td colspan="3"><b>${esc(T2("Grand total", "المجموع الكلي"))}</b><div class="small">${esc(fdCatLabel("meals"))} · ${G.n} ${esc(T2("horse(s)", "حصان"))}</div></td>${T.map(() => `<td class="small">${gc(1 / 3)}</td>`).join("")}<td class="small">${gc(1)}<div class="muted"><b>${esc(T2("Total", "الإجمالي"))} ${fdF(G.tot, 2)} kg</b> as fed</div></td></tr></tfoot>`; })()}</table></div></div>`;
   $("#fdQ").addEventListener("input", e => { FD_Q = e.target.value; const p = e.target.selectionStart; render(true); const n = $("#fdQ"); if (n) { n.focus(); n.setSelectionRange(p, p); } });
-  $("#fdMCat").onchange = e => { FD_MCAT = e.target.value; render(true); if (FD_MCAT === "names") { const n = $("#fdMNames"); if (n) n.focus(); } };
-  if ($("#fdMNames")) $("#fdMNames").addEventListener("input", e => { FD_MNAMES = e.target.value; const p = e.target.selectionStart; render(true); const n = $("#fdMNames"); if (n) { n.focus(); n.setSelectionRange(p, p); } });
+  fdCatWire("meals");
   body.querySelectorAll("[data-mt]").forEach(el => el.onchange = async () => { const t = fdMealTimes(); t[+el.dataset.mt] = el.value || FD_MT0[+el.dataset.mt];
     await W(() => db.doc("config/feedMeals").set({times:t, updatedAt:new Date().toISOString()})); S.feedMeals = {times:t}; toast("Meal time saved."); render(true); });
   $("#fdMealPrint").onclick = () => fdMealPrint(shown);
@@ -2651,16 +2708,16 @@ function fdMealsView(body){
     shown.forEach(r => { const b = [r.h.listNo || "", r.h.pid || "", r.h.name || "", r.h.nameEn || "", r.inp.bw ?? "", r.inp.height ?? "", r.inp.status || "", r.nd.length ? r.nd.join(", ") + ": " + FD_NOD : ""];
       if (r.stop) out.push([...b, r.nd.some(x => x !== "Height") ? FD_NOD : "Add " + r.R.missing.join(", ")]);
       else r.items.forEach(x => { const g = x.grams || x.cat === "Supplement", f = g ? 1000 : 1, d = g ? 0 : 2; out.push([...b, x.name, ...T.map(() => +(x.used * f / 3).toFixed(d)), +(x.used * f).toFixed(d), g ? "g" : "kg"]); }); });
-    { const G = fdMealGrand(shown); if (G.n) { out.push([]); G.items.forEach((x, i) => { const f = x.grams ? 1000 : 1, d = x.grams ? 0 : 2; out.push([i ? "" : "Grand total", "", i ? "" : fdMealCatLabel(), i ? "" : G.n + " horse(s)", "", "", "", "", x.name, ...T.map(() => +(x.used * f / 3).toFixed(d)), +(x.used * f).toFixed(d), x.grams ? "g" : "kg"]); }); out.push(["", "", "", "", "", "", "", "", "Total kg as fed", ...T.map(() => +(G.tot / 3).toFixed(2)), +G.tot.toFixed(2), "kg"]); } }
-    saveFile(`feeding_3_meals_${FD_MCAT === "all" ? "" : FD_MCAT + "_"}${today()}.xlsx`, makeXlsx([{name:"3 meals", rows:out}])); };
+    { const G = fdMealGrand(shown); if (G.n) { out.push([]); G.items.forEach((x, i) => { const f = x.grams ? 1000 : 1, d = x.grams ? 0 : 2; out.push([i ? "" : "Grand total", "", i ? "" : fdCatLabel("meals"), i ? "" : G.n + " horse(s)", "", "", "", "", x.name, ...T.map(() => +(x.used * f / 3).toFixed(d)), +(x.used * f).toFixed(d), x.grams ? "g" : "kg"]); }); out.push(["", "", "", "", "", "", "", "", "Total kg as fed", ...T.map(() => +(G.tot / 3).toFixed(2)), +G.tot.toFixed(2), "kg"]); } }
+    saveFile(`feeding_3_meals_${fdCatFile("meals")}${today()}.xlsx`, makeXlsx([{name:"3 meals", rows:out}])); };
 }
 function fdMealPrint(rows){
   const T = fdMealTimes(), c = (r, k) => r.items.map(x => `${esc(x.name)} <b>${fdAmt(x, k)}</b>`).join("<br>");
-  const inner = `<h1>Feeding – 3 meals</h1><p><b>${esc(fdMealCatLabel())}</b> · ${rows.length} ${T2("horse(s)", "حصان")} · ${esc(dshow(today()))} · ${T.map((t, i) => `Meal ${i + 1}: ${esc(t)}`).join(" · ")}</p>
+  const inner = `<h1>Feeding – 3 meals</h1><p><b>${esc(fdCatLabel("meals"))}</b> · ${rows.length} ${T2("horse(s)", "حصان")} · ${esc(dshow(today()))} · ${T.map((t, i) => `Meal ${i + 1}: ${esc(t)}`).join(" · ")}</p>
     <table><thead><tr><th>No.</th><th>Horse</th><th>BWT · Height · Status</th>${T.map((t, i) => `<th>Meal ${i + 1} (${esc(t)})</th>`).join("")}<th>Daily total</th></tr></thead><tbody>
     ${rows.map(r => `<tr><td>${esc(r.h.listNo || "")}</td><td>${esc(fdHName(r.h))}${r.h.pid ? "<br>" + T2("ID", "رقم") + " " + esc(r.h.pid) : ""}</td><td>${r.inp.bw === null ? "" : esc(fdF(r.inp.bw, 0)) + " kg"}${r.inp.height === null ? "" : "<br>" + esc(heightShow(r.inp.height))}${r.inp.status ? "<br>" + esc(r.inp.status) : ""}${r.nd.length ? `<br><span style="color:#b00">${esc(r.nd.join(", "))}: ${esc(FD_NOD)}</span>` : ""}</td>
       ${r.stop ? `<td colspan="4" style="color:#b00">${r.nd.some(x => x !== "Height") ? esc(FD_NOD) : "Add " + esc(r.R.missing.join(", "))}</td>` : T.map(() => `<td>${c(r, 1 / 3)}</td>`).join("") + `<td>${c(r, 1)}</td>`}</tr>`).join("")}</tbody>${(() => { const G = fdMealGrand(rows); if (!G.n) return ""; const gc = k => G.items.map(x => `${esc(x.name)} <b>${fdAmt(x, k)}</b>`).join("<br>");
-      return `<tfoot><tr style="border-top:2px solid #333;background:#eef3f6;-webkit-print-color-adjust:exact;print-color-adjust:exact"><td colspan="3"><b>${esc(T2("Grand total", "المجموع الكلي"))}</b><br>${esc(fdMealCatLabel())} · ${G.n} ${esc(T2("horse(s)", "حصان"))}</td>${T.map(() => `<td>${gc(1 / 3)}</td>`).join("")}<td>${gc(1)}<br><b>${esc(T2("Total", "الإجمالي"))} ${fdF(G.tot, 2)} kg</b></td></tr></tfoot>`; })()}</table>
+      return `<tfoot><tr style="border-top:2px solid #333;background:#eef3f6;-webkit-print-color-adjust:exact;print-color-adjust:exact"><td colspan="3"><b>${esc(T2("Grand total", "المجموع الكلي"))}</b><br>${esc(fdCatLabel("meals"))} · ${G.n} ${esc(T2("horse(s)", "حصان"))}</td>${T.map(() => `<td>${gc(1 / 3)}</td>`).join("")}<td>${gc(1)}<br><b>${esc(T2("Total", "الإجمالي"))} ${fdF(G.tot, 2)} kg</b></td></tr></tfoot>`; })()}</table>
     <p style="margin-top:24px">Veterinarian Doctor: ____________________</p>`;
   openPrint(docPage("Feeding 3 meals", inner));
 }
@@ -2668,15 +2725,17 @@ function fdMealPrint(rows){
 /* ---------- 3. saved plans ---------- */
 function fdSavedView(body){
   const L = (S.feedPlans || []).slice().sort((a, b) => String(b.savedAt || "").localeCompare(String(a.savedAt || "")));
-  const q = hk(FD_Q), shown = L.filter(r => !q || [r.name, r.nameEn, r.pid, r.inp && r.inp.status, r.plan && r.plan.hay, r.plan && r.plan.conc1, r.status].some(v => hk(v).includes(q)));
-  body.innerHTML = `<div class="panel"><div class="row"><input id="fdQ" placeholder="Filter by horse, status, feed…" value="${esc(FD_Q)}" style="max-width:280px"><span class="small muted">${shown.length} plan(s)</span></div>
+  const catH = r => (S.horses || []).find(h => h._id === r.horseId) || {name:r.name, nameEn:r.nameEn, pid:r.pid};
+  const q = hk(FD_Q), shown = L.filter(r => fdCatMatch("saved", catH(r))).filter(r => !q || [r.name, r.nameEn, r.pid, r.inp && r.inp.status, r.plan && r.plan.hay, r.plan && r.plan.conc1, r.status].some(v => hk(v).includes(q)));
+  body.innerHTML = `<div class="panel"><div class="row">${fdCatHTML("saved")}<input id="fdQ" placeholder="Filter by horse, status, feed…" value="${esc(FD_Q)}" style="max-width:280px"><span class="small muted">${shown.length} plan(s)</span></div>
     <div class="tbl" style="margin-top:8px"><table class="fdtab"><thead><tr><th>Saved</th><th>Horse</th><th>Plan</th><th>Feeding status</th><th class="num">BWT</th><th>Ratio</th><th>Hay</th><th>Concentrate</th><th class="num">Total kg as fed</th><th class="num">ME req / supplied</th><th class="num">CP req / supplied</th><th>Supplements</th><th>Checks</th><th></th></tr></thead>
     <tbody>${shown.map(r => { const s = r.res || {}, p = r.plan || {}, i = r.inp || {};
       return `<tr><td>${esc(dshow(r.date || String(r.savedAt || "").slice(0, 10)))}</td><td><b class="ar">${esc([r.name, r.nameEn].filter(Boolean).join(" / ") || r.pid)}</b></td><td><span class="pill ${r.status === "Final" ? "p-ok" : "p-n"}">${esc(r.status || "")}</span>${r.reviewedAt ? `<br><span class="small" style="color:var(--ok,#1a7f37)">✓ Reviewed ${esc(dshow(String(r.reviewedAt).slice(0, 10)))}</span>` : ""}</td>
         <td>${esc(i.status || "")}</td><td class="num">${esc(i.bw ?? "")}</td><td>${esc(p.ratio || "")}</td><td>${esc([p.hay, ...fdHays(p).map(x => x.name)].filter(Boolean).join(" + "))}</td><td>${esc([p.conc1, ...(p.mode === "both" ? fdConcs(p).map(c => c.name) : [])].filter(Boolean).join(" + "))}</td><td class="num">${fdF(s.totalKg, 2)}</td>
         <td class="num">${fdF(s.reqME, 0)} / ${fdF(s.supME, 0)}</td><td class="num">${fdF(s.reqCP, 0)} / ${fdF(s.supCP, 0)}</td><td class="small">${esc(s.supplements || "")}</td><td class="small${s.flags ? " fdred" : ""}">${esc(s.flags || "OK")}</td>
-        <td style="white-space:nowrap"><button class="small" data-fdo="${esc(r._id)}">Open</button> <button class="small" data-fdr="${esc(r._id)}">Review</button> <button class="small danger" data-fdd="${esc(r._id)}">Delete</button></td></tr>`; }).join("") || `<tr><td colspan="14" class="muted">No saved plans yet – use Save draft / Save final in the Ration calculator.</td></tr>`}</tbody></table></div></div>`;
+        <td style="white-space:nowrap"><button class="small" data-fdo="${esc(r._id)}">Open</button> <button class="small" data-fdr="${esc(r._id)}">Review</button> <button class="small danger" data-fdd="${esc(r._id)}">Delete</button></td></tr>`; }).join("") || `<tr><td colspan="14" class="muted">${L.length ? fdCatEmpty("saved") : "No saved plans yet – use Save draft / Save final in the Ration calculator."}</td></tr>`}</tbody></table></div></div>`;
   $("#fdQ").addEventListener("input", e => { FD_Q = e.target.value; const p = e.target.selectionStart; render(true); const n = $("#fdQ"); if (n) { n.focus(); n.setSelectionRange(p, p); } });
+  fdCatWire("saved");
   body.querySelectorAll("[data-fdo]").forEach(b => b.onclick = () => fdOpenPlan(b.dataset.fdo));
   body.querySelectorAll("[data-fdr]").forEach(b => b.onclick = () => fdReviewPlan(b.dataset.fdr));
   body.querySelectorAll("[data-fdd]").forEach(b => b.onclick = () => confirmBox("Delete this saved feeding plan?", async () => { await W(() => db.doc("feedingPlans/" + b.dataset.fdd).delete()); toast("Deleted."); }));
@@ -3614,6 +3673,7 @@ function renderHome(main){
     root.querySelectorAll("[data-hb]").forEach(el => { const v = C[el.dataset.hb] || 0; el.querySelector("b").textContent = v; el.hidden = !v; });
     const r = $("#homeRecent"); if (r) { r.innerHTML = homeRecentHTML(); bindPat(r); }
     const d = $("#homeDue"); if (d) d.innerHTML = homeDueHTML();
+    const tx = $("#homeTx"); if (tx) { tx.innerHTML = homeTxHTML(); bindPat(tx); }
     const hw = $("#homeWx"); if (hw) hw.innerHTML = wxChip();
     const tk = $("#homeTick"), th = homeTickHTML(); if (tk && tk.dataset.sig !== th.length + "") { tk.innerHTML = th; tk.dataset.sig = th.length; }
     return;
@@ -3638,6 +3698,7 @@ function renderHome(main){
     ${[["horses","Horses","horses","#horses"],["visits","Prescriptions & visits","history","#history"],["sheets","Examination sheets","exam","horse-file.html"],["alerts","Alerts to check","alerts","#alerts"]].map(([k, l, ic, href], i) =>
       `<a class="hs hv" style="--d:${i}" href="${href}"><span class="hs-ic">${hIcon(ic)}</span><b class="hs-n" data-hk="${k}" data-cu>${C[k]}</b><span class="hs-l">${l}</span></a>`).join("")}
   </section>
+  <section class="home-sec hv" id="homeTxSec"><p class="h-eyebrow">Today · ${esc(dshow(today()))}</p><h2 class="h-title">Today's treatment</h2><div class="h-list" id="homeTx">${homeTxHTML()}</div></section>
   <div class="home-tick hv" id="homeTick">${homeTickHTML()}</div>
   <section class="home-sec">
     <p class="h-eyebrow hv">Menu</p><h2 class="h-title hv">What would you like to do?</h2>
@@ -3653,6 +3714,39 @@ function renderHome(main){
 </div>`;
   homeWire(main);
 }
+// v137: today's treatment, worked out from saved prescriptions (date + frequency + days of each medicine)
+function rxDoseToday(date, l){
+  const off = bdDays(date, today()); if (!(off >= 0)) return null;
+  const fi = freqInfo(l.freq), days = N(l.days);
+  if (fi && fi.fixed === 1) return off === 0 ? {n:1, of:1} : null;
+  if (!fi || !(N(fi.perDay) > 0)) return off < Math.max(1, Math.ceil(days || 1)) ? {} : null;
+  if (days === null || days <= 0) return off === 0 ? {} : null;
+  const every = 1 / N(fi.perDay);
+  if (every <= 1) return off < Math.ceil(days) ? {day:off + 1, days:Math.ceil(days)} : null;
+  const nd = fi.fixed || Math.ceil(+(fi.perDay * days).toFixed(6));
+  for (let k = 0; k < nd; k++) if (Math.floor(k * every + 1e-6) === off) return {n:k + 1, of:nd};
+  return null;
+}
+function todayTreatments(){
+  const seen = new Set(), by = new Map();
+  (S.visits || []).filter(v => v.auto !== "prev" && v.date && v.date <= today() && Array.isArray(v.rxLines) && v.rxLines.length)
+    .sort((a, b) => b.date.localeCompare(a.date) || String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
+    .forEach(v => { const h = horseRec(v), key = h ? h._id : hk(v.name || v.pid); if (!key) return;
+      const meds = new Set();
+      v.rxLines.forEach(l => { const mk = key + "|" + hk(l.med); if (!l.med || seen.has(mk)) return; meds.add(mk); // a newer prescription of the same medicine replaces the older one
+        const d = rxDoseToday(v.date, l); if (!d) return;
+        if (!by.has(key)) by.set(key, {name:h ? [h.nameEn, h.name].filter(Boolean).join(" – ") || h.pid : v.name || v.pid, pid:v.pid || "", pname:v.name || "", items:[]});
+        by.get(key).items.push({l, d, date:v.date}); });
+      meds.forEach(x => seen.add(x)); });
+  return [...by.values()].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+}
+function homeTxHTML(){
+  const L = todayTreatments();
+  if (!L.length) return '<p class="muted">No treatment due today from saved prescriptions.</p>';
+  const info = ({l, d, date}) => [N(l.dose) !== null ? `${fmt(l.dose, 3)} ${l.basis || ""}` : "", N(l.vol) !== null ? `${fmt(l.vol, 1)} ml` : "", l.route, l.freq,
+    d.of > 1 ? `dose ${d.n} of ${d.of}` : d.days ? `day ${d.day} of ${d.days}` : "", "prescribed " + dshow(date), l.instr].filter(Boolean).join(" · ");
+  return L.map(t => `<button type="button" class="h-row" data-pat="1" data-pid="${esc(t.pid)}" data-pname="${esc(t.pname)}">${homeBadge(today(), "warn")}<span class="h-nm">Today <b class="ar">${esc(t.name)}</b> has <b>${esc(t.items.map(x => x.l.med).join(", "))}</b> as per your saved prescription.</span><span class="h-sub">${t.items.map(x => `<span style="display:block">${esc((t.items.length > 1 ? x.l.med + ": " : "") + info(x))}</span>`).join("")}</span></button>`).join("");
+}
 function homeRecentHTML(){
   const L = (S.visits || []).slice().sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.createdAt || "").localeCompare(a.createdAt || "")).slice(0, 5);
   return L.length ? L.map(v => { const h = horseRec(v), nm = h ? [h.nameEn, h.name].filter(Boolean).join(" – ") : (v.name || v.pid || "");
@@ -3666,7 +3760,7 @@ function homeDueHTML(){
 }
 function homeWire(main){
   const root = $("#homeRoot"); if (!root) return;
-  bindPat($("#homeRecent"));
+  bindPat($("#homeRecent")); bindPat($("#homeTx"));
   const fi = $("#homeFind"), fr = $("#homeFindRes");
   if (fi && fr) { const wireRes = () => { fr.querySelectorAll("[data-hz]").forEach(b => b.onclick = () => horseHub(b.dataset.hz));
     fr.querySelectorAll("[data-gs]").forEach(b => b.onclick = () => { const g = $("#gsq"); if (g) { g.value = b.dataset.gs; g.focus(); g.dispatchEvent(new Event("input", {bubbles:true})); } }); };
@@ -4020,6 +4114,14 @@ function bindPicker(id, getItems, infoFn, onPick){
     else if (e.key === "Escape") { inp.value = orig; close(); }
   });
 }
+// v137: "Individual horse" boxes – type a name or ID to find the horse (no scrolling through the whole list)
+const horsePickLabel = h => (h.listNo ? h.listNo + ". " : "") + fdHName(h) + (h.pid ? " · ID " + h.pid : "");
+function bindHorsePick(id, H, onPick, extra, labelFn){
+  const items = [...(extra || []), ...H.map(h => ({label:(labelFn || horsePickLabel)(h), value:h._id}))];
+  bindPicker(id, () => items, v => { const h = H.find(x => x._id === v); if (!h) return `<h4>${esc((items.find(i => i.value === v) || {}).label || "")}</h4>`;
+    return `<h4 class="ar">${esc(fdHName(h))}</h4>${[["ID", h.pid], ["Sex", h.sex], ["Breed", h.breed], ["Birth", h.birth || h.birthYear], ["Category", h.category]].filter(x => x[1]).map(([l, x]) => `<p><b>${l}:</b> ${esc(x)}</p>`).join("")}`; }, onPick);
+  const el = document.getElementById(id); if (el) { el.addEventListener("focus", () => el.select()); el.addEventListener("mouseup", e => e.preventDefault()); } // typing replaces the name shown
+}
 function medInfoHTML(name){
   const m = medByName(name); if (!m) return "";
   const dose = (d, b) => N(d) !== null ? `${fmt(d,3)} ${esc(b||"")}` : '<span class="red">no dose stored – check label</span>';
@@ -4030,7 +4132,8 @@ function medInfoHTML(name){
    <p><b>Recommended dose:</b> ${dose(m.aDose, m.aBasis)}${m.freq?`, ${esc(m.freq)}`:""}${N(m.days)!==null?` × ${fmt(m.days)} d`:""}</p>
    <p><b>Recommended route:</b> ${esc(m.route||"–")}${(()=>{ const r=[...new Set(S.doses.filter(d=>d.med===m.name&&d.route&&d.route!==m.route).map(d=>`${d.route} (${d.cat})`))]; return r.length?` · also ${esc(r.join("; "))}`:""; })()}</p>
    ${N(m.fDose)!==null?`<p><b>Foal dose:</b> ${dose(m.fDose, m.fBasis||m.aBasis)}</p>`:""}
-   ${opts_.length?`<p><b>Other doses:</b> ${opts_.map(d=>`${esc(d.cat)} – ${fmt(d.dose,3)} ${esc(d.basis)}${d.freq?` ${esc(d.freq)}`:""}`).join("; ")}</p>`:""}
+   ${DOSE_NEW.map(([, lab, b, f]) => N(m[f])!==null?`<p><b>${lab} dose:</b> ${dose(m[f], m[b]||m.aBasis)}</p>`:"").join("")}
+   ${opts_.length?`<p><b>Extra dose options:</b> ${opts_.map(d=>`${esc(doseOptName(d))} – ${fmt(d.dose,3)} ${esc(d.basis)}${d.freq?` ${esc(d.freq)}`:""}`).join("; ")}</p>`:""}
    ${N(m.pmin)!==null?`<p><b>Protocol range:</b> ${fmt(m.pmin,3)} – ${fmt(m.pmax,3)} ${esc(m.aBasis||"")}</p>`:""}
    <p><b>Uses:</b> ${esc(m.function||"–")}${m.indication?` · <b>For:</b> ${esc(m.indication)}`:""}</p>
    <p><b>Pregnancy:</b> <span class="${m.preg==="Avoid"?"red":""}">${esc(m.preg||"–")}</span></p>
@@ -4344,9 +4447,9 @@ function stockExportRows(list){
 }
 function basicDataSheets(){
   const val = v => typeof v === "number" ? v : (v === null || v === undefined ? "" : (typeof v === "object" ? JSON.stringify(v) : String(v)));
-  const mk = ["type","name","composition","function","indication","route","conc","aBasis","aDose","fBasis","fDose","freq","days","preg","pmin","pmax","fpmin","fpmax","source","note"];
-  const mh = ["Type","Medicine","Composition","Function","Indication","Route","Conc (mg/ml)","Adult basis","Adult dose","Foal basis","Foal dose","Frequency","Days","Pregnancy","Protocol min","Protocol max","Foal protocol min","Foal protocol max","Source","Note"];
-  const dk = ["med","cat","basis","dose","route","freq","days","pmin","pmax","note"], dh = ["Medicine","Category","Basis","Dose","Route","Frequency","Days","Protocol min","Protocol max","Note"];
+  const mk = ["type","name","composition","function","indication","route","conc","aBasis","aDose","fBasis","fDose","freq","days","preg","pmin","pmax","fpmin","fpmax","source","note","nBasis","nDose","mBasis","mDose","oBasis","oDose"];
+  const mh = ["Type","Medicine","Composition","Function","Indication","Route","Conc (mg/ml)","Adult basis","Adult dose","Foal basis","Foal dose","Frequency","Days","Pregnancy","Protocol min","Protocol max","Foal protocol min","Foal protocol max","Source","Note","Neonatal basis","Neonatal dose","Mare basis","Mare dose","Other basis","Other dose"];
+  const dk = ["med","group","cat","basis","dose","route","freq","days","pmin","pmax","note"], dh = ["Medicine","Category","Indication","Basis","Dose","Route","Frequency","Days","Protocol min","Protocol max","Note"];
   const l = L(), lk = ["drugTypes","routes","tests","diseaseTypes","breeds","sexes","conditions","ptypes","stockGroups","basis","preg"].filter(k => Array.isArray(l[k]));
   const maxL = Math.max(0, ...lk.map(k => l[k].length));
   return [
@@ -7795,13 +7898,13 @@ function renderMeds(main){
    <div class="row" style="margin:8px 0"><b class="small">Download all basic data:</b><button class="small" id="bdXlsx">⬇ Excel (all sheets)</button><button class="small" id="bdJson">⬇ Raw file (JSON)</button><button class="small" id="bdCsv">⬇ Medicines (CSV)</button><span class="small muted">Medicines, dose options, diseases, frequencies, lists and settings. The JSON file can be restored in Settings.</span></div>
    <p class="small muted">Your own values are never changed automatically. A dose outside the protocol range is shown in red. Click Edit to change a medicine or its extra dose options.</p>
    <div class="row"><input id="mq" placeholder="Search medicines…" value="${esc(medQ)}" style="max-width:320px"><select id="mt" style="max-width:240px"><option value="">All types</option>${types.map(t=>`<option${t===medT?" selected":""}>${esc(t)}</option>`).join("")}</select></div>
-   <div class="tbl" style="margin-top:10px"><table><thead><tr><th>Image</th><th>Type</th><th>Medicine</th><th>Function / composition</th><th>Route</th><th class="num">Conc</th><th>Adult dose</th><th>Foal dose</th><th>Frequency</th><th class="num">Days</th><th>Pregnancy</th><th>Protocol</th><th>Stock</th><th></th></tr></thead><tbody id="mbody"></tbody></table></div></div>`;
+   <div class="tbl" style="margin-top:10px"><table><thead><tr><th>Image</th><th>Type</th><th>Medicine</th><th>Function / composition</th><th>Route</th><th class="num">Conc</th><th>Neonatal dose</th><th>Foal dose</th><th>Adult dose</th><th>Mare dose</th><th>Other dose</th><th>Frequency</th><th class="num">Days</th><th>Pregnancy</th><th>Protocol</th><th>Stock</th><th></th></tr></thead><tbody id="mbody"></tbody></table></div></div>`;
   const draw = () => { const q = medQ.trim().toLowerCase();
     const list = S.meds.filter(m=>(!medT||m.type===medT)&&(!q||[m.name,m.function,m.indication,m.type].some(x=>(x||"").toLowerCase().includes(q)))).sort((a,b)=>(a.type||"").localeCompare(b.type||"")||a.name.localeCompare(b.name));
     $("#mbody").innerHTML = list.map(m => { const ps = protoState(m); const out = ps.some(p=>p[1]==="p-bad"); const nOpt = S.doses.filter(d=>d.med===m.name).length;
       const im = medImg(m._id);
       return `<tr class="${out?"bad":""}"><td style="white-space:nowrap">${im?`<img class="medimg" src="${esc(im.data)}" alt="${esc(m.name)}" data-mz="${m._id}">`:`<div class="medimg-none" aria-hidden="true">💊</div>`}<button class="small" style="margin-top:4px;padding:2px 6px" data-mi="${m._id}">${im?"✏️ Image":"+ Image"}</button></td><td>${esc(m.type)}</td><td><b class="${out?"red":""}">${esc(m.name)}</b>${nOpt?`<div class="small muted">${nOpt} extra dose option(s)</div>`:""}</td><td class="small">${esc(m.function)}${m.composition?`<div class="muted">${esc(m.composition)}</div>`:""}</td><td>${esc(m.route)}</td><td class="num">${fmt(m.conc,3)}</td>
-      <td>${fmt(m.aDose,3)} ${esc(m.aBasis||"")}</td><td>${N(m.fDose)!==null?fmt(m.fDose,3)+" "+esc(m.fBasis||m.aBasis||""):""}</td><td>${esc(m.freq)}</td><td class="num">${fmt(m.days)}</td>
+      ${[["nDose","nBasis"],["fDose","fBasis"],["aDose","aBasis"],["mDose","mBasis"],["oDose","oBasis"]].map(([f, b]) => `<td>${N(m[f])!==null?fmt(m[f],3)+" "+esc(m[b]||m.aBasis||""):""}</td>`).join("")}<td>${esc(m.freq)}</td><td class="num">${fmt(m.days)}</td>
       <td>${m.preg==="Avoid"?'<span class="pill p-bad">Avoid</span>':esc(m.preg||"")}</td><td>${ps.map(p=>`<span class="pill ${p[1]}">${p[0]}</span>`).join(" ")}${N(m.pmin)!==null?`<div class="small muted">${fmt(m.pmin,3)}–${fmt(m.pmax,3)}</div>`:""}</td>
       <td class="small">${esc(stockTxt(m.name))}</td><td><button class="small" data-e="${m._id}">Edit</button></td></tr>`; }).join("");
     $("#mbody").querySelectorAll("[data-e]").forEach(b=>b.onclick=()=>editMed(b.dataset.e));
@@ -7813,22 +7916,24 @@ function renderMeds(main){
   $("#btnHDS").onclick = () => openDrugSafety();
   $("#bdXlsx").onclick = () => saveFile(`basic_data_${today()}.xlsx`, makeXlsx(basicDataSheets()));
   $("#bdJson").onclick = () => saveFile(`basic_data_${today()}.json`, JSON.stringify({exported:new Date().toISOString(), kind:"basic data", settings:S.settings, lists:S.lists, meds:S.meds, doses:S.doses, diseases:diseasesAll().map(({_chunk,_i,...d})=>d)}, null, 1));
-  $("#bdCsv").onclick = () => { const k=["type","name","composition","function","indication","route","conc","aBasis","aDose","fBasis","fDose","freq","days","preg","pmin","pmax","fpmin","fpmax","source","note"]; saveFile(`medicines_${today()}.csv`, toCSV([k, ...S.meds.map(v=>k.map(x=>v[x]))])); };
+  $("#bdCsv").onclick = () => { const k=["type","name","composition","function","indication","route","conc","aBasis","aDose","fBasis","fDose","freq","days","preg","pmin","pmax","fpmin","fpmax","source","note","nBasis","nDose","mBasis","mDose","oBasis","oDose"]; saveFile(`medicines_${today()}.csv`, toCSV([k, ...S.meds.map(v=>k.map(x=>v[x]))])); };
   draw();
 }
 function editMed(id){
   const l = L();
   const m = id ? S.meds.find(x=>x._id===id) : {name:"",type:"",composition:"",function:"",indication:"",route:"",conc:"",aBasis:"mg/kg",aDose:"",fBasis:"",fDose:"",freq:"OD",days:"",preg:"Check",pmin:"",pmax:"",fpmin:"",fpmax:"",source:"",note:""};
   const F = [["name","Medicine"],["type","Type","sel",l.drugTypes],["composition","Composition"],["function","Function / action"],["indication","Indication"],["route","Route","list"],["conc","Concentration mg/ml","num"],
-   ["aBasis","Adult basis","sel",l.basis],["aDose","Adult dose","num"],["fBasis","Foal basis","sel",l.basis],["fDose","Foal dose","num"],["freq","Default frequency","sel",(l.freqs||[]).map(f=>f.n)],["days","Default days","num"],
+   ["nBasis","Neonatal basis","sel",l.basis],["nDose","Neonatal dose","num"],["fBasis","Foal basis","sel",l.basis],["fDose","Foal dose","num"],
+   ["aBasis","Adult basis","sel",l.basis],["aDose","Adult dose","num"],["mBasis","Mare basis","sel",l.basis],["mDose","Mare dose","num"],
+   ["oBasis","Other basis","sel",l.basis],["oDose","Other dose","num"],["freq","Default frequency","sel",(l.freqs||[]).map(f=>f.n)],["days","Default days","num"],
    ["preg","Pregnancy","sel",l.preg],["pmin","Protocol min (same basis)","num"],["pmax","Protocol max","num"],["fpmin","Foal protocol min","num"],["fpmax","Foal protocol max","num"],["source","Protocol source"],["contra","Contraindications / cautions","area"],["note","Check / note","area"]];
   const dos = id ? S.doses.filter(d=>d.med===m.name) : [];
   modal(`<h2>${id?"Edit medicine":"Add medicine"}</h2><div class="grid g4">${F.map(([k,lab,t,arr])=> t==="sel" ? `<label>${lab}<select id="em_${k}">${opts(arr||[], m[k]||"")}</select></label>`
      : t==="area" ? `<label style="grid-column:1/-1">${lab}<textarea id="em_${k}">${esc(m[k]||"")}</textarea></label>`
      : `<label>${lab}<input id="em_${k}" ${t==="num"?'type="number" step="any"':""} ${t==="list"?'list="dl_r2"':""} value="${esc(m[k]??"")}"></label>`).join("")}</div>
    <datalist id="dl_r2">${(l.routes||[]).map(r=>`<option value="${esc(r)}">`).join("")}</datalist>
-   ${id?`<h3>Extra dose options (shown in the Rx dose dropdown)</h3><div class="tbl"><table><thead><tr><th>Category</th><th>Dose</th><th>Route</th><th>Frequency</th><th class="num">Days</th><th>Protocol</th><th>Note</th><th></th></tr></thead><tbody>
-     ${dos.map(d=>`<tr class="${N(d.pmin)!==null&&N(d.dose)!==null&&(N(d.dose)<N(d.pmin)||N(d.dose)>N(d.pmax))?"bad":""}"><td>${esc(d.cat)}</td><td>${fmt(d.dose,3)} ${esc(d.basis)}</td><td>${esc(d.route)}</td><td>${esc(d.freq)}</td><td class="num">${fmt(d.days)}</td><td>${N(d.pmin)!==null?fmt(d.pmin,3)+"–"+fmt(d.pmax,3):""}</td><td class="small">${esc(d.note)}</td><td><button class="small" data-act="dedit:${d._id}">Edit</button></td></tr>`).join("") || `<tr><td colspan="8" class="muted">None.</td></tr>`}
+   ${id?`<h3>Extra dose options (shown in the Rx dose dropdown)</h3><div class="tbl"><table><thead><tr><th>Category</th><th>Indication</th><th>Dose</th><th>Route</th><th>Frequency</th><th class="num">Days</th><th>Protocol</th><th>Note</th><th></th></tr></thead><tbody>
+     ${dos.map(d=>`<tr class="${N(d.pmin)!==null&&N(d.dose)!==null&&(N(d.dose)<N(d.pmin)||N(d.dose)>N(d.pmax))?"bad":""}"><td>${esc(d.group||"")}</td><td>${esc(d.cat)}</td><td>${fmt(d.dose,3)} ${esc(d.basis)}</td><td>${esc(d.route)}</td><td>${esc(d.freq)}</td><td class="num">${fmt(d.days)}</td><td>${N(d.pmin)!==null?fmt(d.pmin,3)+"–"+fmt(d.pmax,3):""}</td><td class="small">${esc(d.note)}</td><td><button class="small" data-act="dedit:${d._id}">Edit</button></td></tr>`).join("") || `<tr><td colspan="9" class="muted">None.</td></tr>`}
      </tbody></table></div><button style="margin-top:6px" data-act="dadd">+ Add dose option</button>`:""}
    <div class="row" style="margin-top:12px">${id?'<button class="danger" data-act="del">Delete medicine</button>':""}<span class="spacer"></span><button data-act="close">Cancel</button><button class="pri" data-act="save">Save</button></div>`, async (act, close) => {
     if (act==="close") return close();
@@ -7847,7 +7952,7 @@ function editDose(id, medName){
   const l = L();
   const d = id ? S.doses.find(x=>x._id===id) : {med:medName,cat:"",basis:"mg/kg",dose:"",route:"",freq:"",days:"",pmin:"",pmax:"",note:""};
   modal(`<h2>${id?"Edit":"Add"} dose option – ${esc(medName)}</h2><div class="grid g4">
-   <label>Category / indication<input id="ed_cat" value="${esc(d.cat)}"></label><label>Basis<select id="ed_basis">${opts(l.basis,d.basis||"",false)}</select></label>
+   <label>Category<select id="ed_group" data-noother>${opts(DOSE_CATS, d.group||"")}</select></label><label>Indication<input id="ed_cat" value="${esc(d.cat)}"></label><label>Basis<select id="ed_basis">${opts(l.basis,d.basis||"",false)}</select></label>
    <label>Dose<input id="ed_dose" type="number" step="any" value="${esc(d.dose??"")}"></label><label>Route (blank = medicine's)<input id="ed_route" value="${esc(d.route||"")}"></label>
    <label>Frequency<select id="ed_freq">${opts((l.freqs||[]).map(f=>f.n),d.freq||"")}</select></label><label>Days<input id="ed_days" type="number" value="${esc(d.days??"")}"></label>
    <label>Protocol min<input id="ed_pmin" type="number" step="any" value="${esc(d.pmin??"")}"></label><label>Protocol max<input id="ed_pmax" type="number" step="any" value="${esc(d.pmax??"")}"></label>
@@ -7855,7 +7960,7 @@ function editDose(id, medName){
    <div class="row" style="margin-top:12px">${id?'<button class="danger" data-act="del">Delete option</button>':""}<span class="spacer"></span><button data-act="close">Cancel</button><button class="pri" data-act="save">Save</button></div>`, async (act, close) => {
     if (act==="close") return close();
     if (act==="del") return confirmBox("Delete this dose option?", async()=>{ await W(()=>db.doc("doses/"+id).delete()); close(); });
-    const data = {med:medName, cat:$("#ed_cat").value, basis:$("#ed_basis").value, dose:N($("#ed_dose").value), route:$("#ed_route").value, freq:$("#ed_freq").value, days:N($("#ed_days").value), pmin:N($("#ed_pmin").value), pmax:N($("#ed_pmax").value), note:$("#ed_note").value};
+    const data = {med:medName, group:$("#ed_group").value, cat:$("#ed_cat").value, basis:$("#ed_basis").value, dose:N($("#ed_dose").value), route:$("#ed_route").value, freq:$("#ed_freq").value, days:N($("#ed_days").value), pmin:N($("#ed_pmin").value), pmax:N($("#ed_pmax").value), note:$("#ed_note").value};
     if (id) await W(()=>db.doc("doses/"+id).update(data)); else await W(()=>db.collection("doses").add(data));
     close(); toast("Saved.");
   });
@@ -7882,8 +7987,8 @@ function renderFinder(main){
       return `<div class="visit"><div class="vh"><b>${esc(m.name)}</b><span class="pill p-n">${esc(m.type)}</span>${ps.map(p=>`<span class="pill ${p[1]}">${p[0]}</span>`).join("")}<span class="spacer"></span>
         <button class="small" data-em="${esc(m._id)}">Edit medicine</button>${srows.map(x=>`<button class="small" data-es="${esc(x._id)}">Edit stock</button>`).join("")}<button class="small" data-ad="${esc(m.name)}">+ Dose option</button></div>
       <div class="kv">${m.composition?`<div>Composition</div><div>${esc(m.composition)}</div>`:""}<div>Use</div><div>${esc(m.function)}</div><div>For</div><div>${esc(m.indication)}</div><div>Route</div><div>${esc(m.route)}</div>
-      <div>Adult dose</div><div>${N(m.aDose)!==null?fmt(m.aDose,3)+" "+esc(m.aBasis||""):'<span class="red">no dose stored</span>'}, ${esc(m.freq||"")}${N(m.days)!==null?" x "+fmt(m.days)+" d":""}</div>${N(m.fDose)!==null?`<div>Foal dose</div><div>${fmt(m.fDose,3)} ${esc(m.fBasis||m.aBasis||"")}</div>`:""}
-      ${S.doses.filter(d=>d.med===m.name).map(d=>`<div>${esc(d.cat)}</div><div>${fmt(d.dose,3)} ${esc(d.basis)} ${esc(d.route||"")} ${esc(d.freq||"")} <button class="small" data-ed="${esc(d._id)}|${esc(m.name)}">Edit</button></div>`).join("")}
+      <div>Adult dose</div><div>${N(m.aDose)!==null?fmt(m.aDose,3)+" "+esc(m.aBasis||""):'<span class="red">no dose stored</span>'}, ${esc(m.freq||"")}${N(m.days)!==null?" x "+fmt(m.days)+" d":""}</div>${[["Neonatal dose","nDose","nBasis"],["Foal dose","fDose","fBasis"],["Mare dose","mDose","mBasis"],["Other dose","oDose","oBasis"]].map(([lab, f, b]) => N(m[f])!==null?`<div>${lab}</div><div>${fmt(m[f],3)} ${esc(m[b]||m.aBasis||"")}</div>`:"").join("")}
+      ${S.doses.filter(d=>d.med===m.name).map(d=>`<div>${esc(doseOptName(d))}</div><div>${fmt(d.dose,3)} ${esc(d.basis)} ${esc(d.route||"")} ${esc(d.freq||"")} <button class="small" data-ed="${esc(d._id)}|${esc(m.name)}">Edit</button></div>`).join("")}
       <div>Pregnancy</div><div class="${m.preg==="Avoid"?"red":""}">${esc(m.preg||"–")}</div><div>Stock</div><div>${esc(stockTxt(m.name))}</div>${m.note?`<div>Note</div><div class="note">${esc(m.note)}</div>`:""}</div></div>`; });
     const itemCards = items.slice(0, Math.max(0,150-medCards.length)).map(x => { const tags = stockStatus(x);
       return `<div class="visit"><div class="vh"><b>${esc(x.item)}</b><span class="pill p-n">${esc(gOf(x))}</span>${tags.map(t=>`<span class="pill ${t[1]}">${t[0]}</span>`).join("")}<span class="spacer"></span>
