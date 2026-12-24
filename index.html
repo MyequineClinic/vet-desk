@@ -2448,7 +2448,7 @@ function fdCalcAllView(body, scope){
   // v138: the screen shows only the horses of the chosen category (as in All horses summary)
   const V = G.map((g, gi) => ({g:Object.assign({}, g, {rows:g.rows.filter(r => fdCatMatch("gen", r.h))}), gi})).filter(x => x.g.rows.length), shown = V.flatMap(x => x.g.rows), nost = D.nost.filter(x => fdCatMatch("gen", x.h));
   body.innerHTML = `<div class="panel"><div class="row" style="align-items:flex-end">${scope}<span class="small muted">${V.length} feeding status group(s) · ${shown.filter(r => !r.stop).length} horse(s) ready</span><span class="spacer"></span>
-      <label style="max-width:260px">${esc(T2("Selection of parameters", "اختيار المعايير"))}<select id="faPsel" data-noother><option value="all"${FD_PSEL === "all" ? " selected" : ""}>${esc(T2("Same for all groups", "نفسها لكل المجموعات"))}</option><option value="group"${FD_PSEL === "group" ? " selected" : ""}>${esc(T2("Group by group", "مجموعة بمجموعة"))}</option></select></label><button id="faChart">📊 Min &amp; standard chart</button>${fdCatHTML("gen")}<label style="max-width:300px">Summary output<select id="faMode" data-noother><option value="cmp"${FD_SUMMODE === "cmp" ? " selected" : ""}>Comparison (Ongoing, Required, Short)</option><option value="req"${FD_SUMMODE === "req" ? " selected" : ""}>Only Required / Recommended</option></select></label><label style="max-width:240px">Requirement<select id="faReq" data-noother><option value="std"${FD_SUMREQ === "std" ? " selected" : ""}>Standard requirement</option><option value="min"${FD_SUMREQ === "min" ? " selected" : ""}>Minimum requirement</option><option value="both"${FD_SUMREQ === "both" ? " selected" : ""}>Both standard and minimum</option><option value="grp"${FD_SUMREQ === "grp" ? " selected" : ""}>${esc(T2("Per group (as chosen in each group)", "حسب كل مجموعة (كما اختير)"))}</option></select></label><button class="pri" id="faSum">📄 Generate summary (Print / PDF)</button><button id="faXlsx">⬇ Summary Excel</button><button id="faDraft">Save draft for all</button><button id="faFinal">Save final for all</button></div>
+      <label style="max-width:260px">${esc(T2("Selection of parameters", "اختيار المعايير"))}<select id="faPsel" data-noother><option value="all"${FD_PSEL === "all" ? " selected" : ""}>${esc(T2("Same for all groups", "نفسها لكل المجموعات"))}</option><option value="group"${FD_PSEL === "group" ? " selected" : ""}>${esc(T2("Group by group", "مجموعة بمجموعة"))}</option></select></label><button id="faChart">📊 Min &amp; standard chart</button>${fdCatHTML("gen")}<label style="max-width:300px">Summary output<select id="faMode" data-noother><option value="cmp"${FD_SUMMODE === "cmp" ? " selected" : ""}>Comparison (Ongoing, Required, Short)</option><option value="req"${FD_SUMMODE === "req" ? " selected" : ""}>Only Required / Recommended</option></select></label><label style="max-width:240px">Requirement<select id="faReq" data-noother><option value="std"${FD_SUMREQ === "std" ? " selected" : ""}>Standard requirement</option><option value="min"${FD_SUMREQ === "min" ? " selected" : ""}>Minimum requirement</option><option value="both"${FD_SUMREQ === "both" ? " selected" : ""}>Both standard and minimum</option><option value="grp"${FD_SUMREQ === "grp" ? " selected" : ""}>${esc(T2("Per group (as chosen in each group)", "حسب كل مجموعة (كما اختير)"))}</option></select></label><button class="pri" id="faSum">📄 Generate full list (Print / PDF)</button><button class="pri" id="faOnly">📋 Generate only summary table</button><button id="faXlsx">⬇ Summary Excel</button><button id="faDraft">Save draft for all</button><button id="faFinal">Save final for all</button></div>
     <p class="small muted" style="margin:6px 0 0">Horses are grouped by their saved feeding status. Set the selections (point 2) for each group. Each horse's own data – body weight, height, body score, age (point 1) – is taken automatically from saved data (Horses Data → Examination Sheet → prescription) and is shown in the generated summary. Horses with missing data are listed and skipped. <a href="#" data-fdereq="1" data-notr>ⓘ ${esc(T2("Energy requirements & references", "احتياجات الطاقة والمراجع"))}</a></p></div>
     ${nost.length ? `<div class="panel"><h3 style="margin:0 0 4px">Feeding status not saved</h3><p class="small fdred" style="margin:0">${nost.map(x => `<span class="ar">${esc(fdHName(x.h))}</span> (${esc(x.nd.join(", "))}: ${esc(FD_NOD)})`).join(" · ")}</p><p class="small muted" style="margin:4px 0 0">Add the feeding status in Horses Data to include these horses.</p></div>` : ""}
     ${V.length ? (FD_PSEL === "all" ? fdSelPanel({st:"", all:true, P:G[0].P, rows:shown}, 0) + V.map(({g, gi}) => `<div class="panel fdgrp">${fdGrpHead(g, gi)}${fdGrpResults(g)}</div>`).join("")
@@ -2472,7 +2472,7 @@ function fdCalcAllView(body, scope){
   { const fm = $("#faMode"); if (fm) fm.onchange = () => { FD_SUMMODE = fm.value; }; const fq = $("#faReq"); if (fq) fq.onchange = () => { FD_SUMREQ = fq.value; }; }
   fdCatWire("gen");
   const catRun = fn => () => { const C2 = fdCatData(D); if (!C2.groups.length && !C2.nost.length) return toast(fdCatEmpty("gen")); fn(C2); };
-  $("#faSum").onclick = catRun(fdAllPrint); $("#faChart").onclick = () => { FD_TAB = "chart"; render(true); window.scrollTo(0, 0); };
+  $("#faSum").onclick = catRun(C3 => fdAllPrint(C3)); $("#faOnly").onclick = catRun(C3 => fdAllPrint(C3, true)); $("#faChart").onclick = () => { FD_TAB = "chart"; render(true); window.scrollTo(0, 0); };
   fdWireHays(body, gi => G[gi].P, () => render(true)); fdWireGs(body, gi => G[gi].P, () => render(true));
   body.querySelectorAll("[data-fdereq]").forEach(a => a.onclick = e => { e.preventDefault(); fdEnergyRefPopup(""); });
   body.querySelectorAll("[data-fdlab]").forEach(a => a.onclick = e => { e.preventDefault(); fdLabPopup(a.dataset.fdlab); });
@@ -2592,7 +2592,7 @@ const fdRecItems = (R, lvl) => { const f = lvl === "min" ? fdMinScale(R) : {h:1,
   .map(x => { const g = !!(x.grams || x.cat === "Supplement"), u = x.used * (x.kd === "h" ? f.h : x.kd === "c" ? f.c : 1); return {name:x.name, unit:g ? "g" : "kg", v:g ? u * 1000 : u, d:g ? (u * 1000 < 10 ? 1 : 0) : 2, kd:x.kd}; }); };
 const FD_SUMK = [["feed","Feed kg",2],["hay","Hay kg",2],["de","DE MJ",1],["me","ME MJ",1],["cp","CP g",0],["ca","Ca g",1],["p","P g",1]];
 // all horses summary – landscape; "cmp" = Ongoing / Required / Short-Surplus (DE, ME, CP, Ca, P), "req" = only Required / Recommended; checks stay in the calculator
-function fdAllPrint(D){
+function fdAllPrint(D, only){
   const hlT = (h, R, ov) => fdTags(h, R).map(x => ` <small style="border:1px solid #999;border-radius:8px;padding:0 4px" data-notr>${esc(x)}</small>`).join("") + (ov ? ` <small data-notr>(${esc(T2("adjusted individually", "معدّل فردياً"))})</small>` : "");
   const mode = FD_SUMMODE, LVg = st => FD_SUMREQ === "both" ? ["std", "min"] : FD_SUMREQ === "grp" ? [fdGreq(st)] : [FD_SUMREQ === "min" ? "min" : "std"], LV = FD_SUMREQ === "grp" ? ["std"] : LVg(""), LT = l => T2(...FD_REQL[l]), both = LV.length > 1, idOf = h => h.pid || h.listNo || "", hl = (h, inp) => `<span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;vertical-align:middle"><span><b>${esc(fdHName(h))}</b>${idOf(h) ? " · " + esc(T2("ID", "رقم")) + " " + esc(idOf(h)) : ""}</span>${QR.svg(horseQrText(h), "17mm")}</span>`;
   const groups = D.groups.map(g => { const LV = LVg(g.st), both = LV.length > 1;
@@ -2635,11 +2635,13 @@ function fdAllPrint(D){
     <div style="break-before:page"></div>
     <h2 style="margin:0 0 6px" data-notr>${esc(T2("Adjustment suggestions (for all horses)", "اقتراحات التعديل (لكل الخيل)"))}</h2><ul data-notr>${fdCommonTips(D).map(x => `<li>${esc(x)}</li>`).join("")}</ul>${fdTimingHTML()}
     <div style="margin-top:14px">${fdExplainHTML(true)}</div>
-    <div style="break-before:page"></div>${FD_SUMREQ === "grp" ? fdTotalsHTML(D, st => fdGreq(st), false) : LV.map(lv => fdTotalsHTML(D, lv, both)).join('<div style="height:14px"></div>')}
+    <div style="break-before:page"></div><!--totals-->${FD_SUMREQ === "grp" ? fdTotalsHTML(D, st => fdGreq(st), false) : LV.map(lv => fdTotalsHTML(D, lv, both)).join('<div style="height:14px"></div>')}
     ${FD_CAT.gen.c === "all" ? `<h2 style="margin:18px 0 0" data-notr>${esc(T2("Summary by category", "الملخص حسب الفئة"))}</h2><p data-notr>${esc(T2("A pony is counted under Pony and also under its own type (mare, stallion, geld or foal).", "يحسب البوني ضمن البوني وأيضاً ضمن نوعه (فرس أو فحل أو مخصي أو فلو)."))}</p>${fdCatTotalsHTML(D, FD_SUMREQ === "grp" ? [[st => fdGreq(st), false]] : LV.map(lv => [lv, both]))}` : ""}
     ${mode === "cmp" ? (FD_SUMREQ === "grp" ? fdOngTotalsHTML(D, st => fdGreq(st), false) : LV.map(lv => fdOngTotalsHTML(D, lv, both)).join("")) : ""}
     <p style="margin-top:24px">Veterinarian Doctor: ____________________</p>`;
-  openPrint(docPage(T2("Feeding summary all horses", "ملخص التغذية كل الخيل"), inner).replace("</head>", "<style>@page{size:A4 landscape;margin:10mm}body{margin:0}</style></head>"));
+  // only summary table: the same page without the horse-by-horse list, suggestions and explanation
+  const html = !only ? inner : inner.slice(0, inner.indexOf("</h1>") + 5) + `<p>${esc(dshow(today()))}${FD_CAT.gen.c === "all" ? "" : " · <b>" + esc(fdCatLabel("gen")) + "</b>"}</p>${minNote}` + inner.slice(inner.indexOf("<!--totals-->"));
+  openPrint(docPage(T2("Feeding summary all horses", "ملخص التغذية كل الخيل"), html).replace("</head>", "<style>@page{size:A4 landscape;margin:10mm}body{margin:0}</style></head>"));
 }
 function fdAllXlsx(D){
   const out = [["Feeding status","Plan","No.","Patient ID","Name","Name (English)","Age yrs","BWT kg","BWT from","Height cm","BCS","Saved data","Feed % BW","Hay","Hay kg/day","Concentrates (kg/day)","Total concentrate kg/day","Supplements (g/day)","Total kg","Standard hay kg","Standard conc kg","Minimum hay kg","Minimum conc kg","ME met %","CP met %", ...(FD_SUMMODE === "cmp" ? ["Ongoing","Required","Short / Surplus"].flatMap(t => FD_SUMK.map(([, l]) => t + " " + l)) : []), ...(FD_SUMREQ !== "std" ? ["Minimum requirement","Short / Surplus vs minimum"].flatMap(t => FD_SUMK.map(([, l]) => t + " " + l)) : [])]], r2 = v => v == null ? "" : +(+v).toFixed(2);
@@ -2658,11 +2660,21 @@ function fdAllXlsx(D){
 const FD_MT0 = ["07:00","13:00","19:00"];
 const fdMealTimes = () => { const t = (S.feedMeals && S.feedMeals.times) || []; return [0, 1, 2].map(i => t[i] || FD_MT0[i]); };
 const fdAmt = (x, part) => { if (x.grams || x.cat === "Supplement") { const g = x.used * 1000 * part; return fdF(g, g < 10 ? 1 : 0) + " g"; } return fdF(x.used * part, 2) + " kg"; };
+// v138: summary output of the 3 meals – the ongoing ration (what is fed now) or the standard required ration
+let FD_MEALSRC = "std";
+const FD_MSRC = {ong:["Ongoing","الحالي"], std:["Standard Required","الاحتياج القياسي"]};
+const FD_FEEDING = [["1st Feeding","الوجبة الأولى"],["2nd Feeding","الوجبة الثانية"],["3rd Feeding","الوجبة الثالثة"]];
+const fdFeeding = i => T2(...FD_FEEDING[i]);
 function fdMealRows(){
+  const on = FD_MEALSRC === "ong";
   return fdHorses().map(h => { const e = FD_SUM[h._id] || {}, inp = Object.assign(fdInputs(h), e.inp || {}), plan = Object.assign(fdDefaults(), h.feedPlan || {}, e.plan || {});
-    const R = feedCalc(inp, plan), nd = fdNoData(inp), stop = nd.some(x => x !== "Height") || R.missing.length;
+    const R = feedCalc(inp, plan);
+    if (on) { const o = fdOngoing(h), rows = o ? o.rows.filter(x => x.c.kg > 0) : [], items = rows.map(x => ({name:x.name || T2("(not named)", "(بدون اسم)"), used:x.c.kg, grams:x.kind === "supp"}));
+      return {h, inp, plan, R, nd:[], stop:!items.length, why:T2("No ongoing ration saved", "لا توجد عليقة حالية محفوظة"), items, tot:rows.reduce((t, x) => t + x.c.kg, 0), conc:rows.filter(x => x.kind === "feed").reduce((t, x) => t + x.c.kg, 0)}; }
+    const nd = fdNoData(inp), stop = nd.some(x => x !== "Height") || R.missing.length;
     const items = stop ? [] : [...fdSplitHay(R.feeds, R), ...R.supps.map(x => Object.assign({grams:true}, x))].filter(x => x.used * 1000 >= 0.05);
-    return {h, inp, plan, R, nd, stop, items}; });
+    const why = !stop ? "" : nd.some(x => x !== "Height") ? nd.filter(x => x !== "Height").join(", ") + ": " + FD_NOD : "Add " + R.missing.join(", ");
+    return {h, inp, plan, R, nd, stop, why, items, tot:stop ? 0 : R.cmp.all.total, conc:stop ? 0 : R.cmp.all.conc}; });
 }
 /* v137: horse category drop-down – Generate summary, All horses summary, 3 meals, Min & standard chart, Saved plans (display / output filter only) */
 const FD_CATS = [["all","All horses","كل الخيل"],["pony","Pony","البوني"],["mare","Mare","الأفراس"],["stallion","Stallion","الفحول"],["geld","Geld","المخصية"],["foal","Foal","الأفلاء"],["names","By name(s)","حسب الاسم"]];
@@ -2698,44 +2710,72 @@ function fdCatData(D){
 }
 function fdMealGrand(rows){ // v132: grand total of the shown horses (category) – per item, kg or g
   const m = new Map(); let tot = 0, n = 0;
-  rows.forEach(r => { if (r.stop) return; n++; tot += r.R.cmp && r.R.cmp.all ? r.R.cmp.all.total : 0;
+  rows.forEach(r => { if (r.stop) return; n++; tot += r.tot;
     r.items.forEach(x => { const g = !!(x.grams || x.cat === "Supplement"), k = x.name + "|" + (g ? "g" : "kg"), o = m.get(k) || {name:x.name, grams:g, cat:x.cat, used:0}; o.used += x.used; m.set(k, o); }); });
   return {items:[...m.values()], tot, n};
 }
+// v140: 3 meals by Syce Name (from Horses Data) – tick to group, untick a name to leave that syce out
+let FD_SYCE = {on:false, off:new Set()};
+const fdSyceName = h => String(h.syce || "").trim();
+const fdSyceKey = h => hk(fdSyceName(h)) || "-";
+const fdSyceLabel = h => fdSyceName(h);
+const fdSyceTotal = g => T2("Total", "الإجمالي") + (g.name ? " – " + g.name : "");
+function fdSyceGroups(rows){
+  const m = new Map();
+  rows.forEach(r => { const k = fdSyceKey(r.h); if (!m.has(k)) m.set(k, {key:k, name:fdSyceLabel(r.h), rows:[]}); m.get(k).rows.push(r); });
+  return [...m.values()].sort((a, b) => (a.key === "-") - (b.key === "-") || a.name.localeCompare(b.name));
+}
 function fdMealsView(body){
-  const T = fdMealTimes(), rows = fdMealRows(), q = hk(FD_Q), shown = rows.filter(r => fdCatMatch("meals", r.h)).filter(x => !q || [x.h.name, x.h.nameEn, x.h.pid, x.inp.status].some(v => hk(v).includes(q)));
+  const T = fdMealTimes(), rows = fdMealRows(), q = hk(FD_Q), listed = rows.filter(r => fdCatMatch("meals", r.h)).filter(x => !q || [x.h.name, x.h.nameEn, x.h.pid, x.inp.status].some(v => hk(v).includes(q)));
+  const syces = FD_SYCE.on ? fdSyceGroups(listed) : [], groups = syces.filter(g => !FD_SYCE.off.has(g.key)), shown = FD_SYCE.on ? groups.flatMap(g => g.rows) : listed;
   const cell = (r, k) => r.items.map(x => `<div><span>${esc(x.name)}</span> <b>${fdAmt(x, k)}</b></div>`).join("");
-  body.innerHTML = `<div class="panel"><div class="row">${fdCatHTML("meals")}<input id="fdQ" placeholder="Filter by name, ID or status…" value="${esc(FD_Q)}" style="max-width:260px"><span class="small muted">${shown.length} horse(s)</span><span class="spacer"></span>
-      ${T.map((t, i) => `<label class="bdchk">Meal ${i + 1} <input type="time" data-mt="${i}" value="${esc(t)}" style="width:120px"></label>`).join("")}
-      <button id="fdMealPrint">🖨 Print / PDF</button><button id="fdMealXlsx">⬇ Excel</button></div>
-    <p class="small muted" style="margin:6px 0">Each horse's daily ration (its saved plan; blank = Settings default) divided into 3 equal meals. Body weight, height and feeding status are taken from saved data (Horses Data → Examination Sheet → prescription). Meal times are editable and saved for everyone. Red = concentrate per meal above the maximum.</p>
-    <div class="tbl"><table class="fdtab fdmeal"><thead><tr><th>No.</th><th>Horse</th><th>BWT · Height · Status</th>${T.map((t, i) => `<th>Meal ${i + 1}<div class="small">${esc(t)}</div></th>`).join("")}<th>Daily total</th></tr></thead>
-    <tbody>${shown.map(r => { const {h, inp, R} = r, cm = R.cmp && R.cmp.all ? R.cmp.all.conc / 3 : 0, over = !r.stop && cm > R.maxMeal + 1e-4;
+  const row = r => { const {h, inp, R} = r, cm = r.conc / 3, over = !r.stop && cm > R.maxMeal + 1e-4;
       return `<tr><td>${esc(h.listNo || "")}</td><td><b class="ar">${esc(fdHName(h))}</b>${h.pid ? `<div class="small muted">ID ${esc(h.pid)}</div>` : ""}</td>
         <td class="small">${inp.bw === null ? "" : esc(fdF(inp.bw, 0)) + " kg"}${inp.height === null ? "" : " · " + esc(heightShow(inp.height))}${inp.status ? " · " + esc(inp.status) : ""}${r.nd.length ? `<div class="fdred">${esc(r.nd.join(", "))}: ${esc(FD_NOD)}</div>` : ""}</td>
-        ${r.stop ? `<td colspan="4" class="small fdred">${r.nd.some(x => x !== "Height") ? esc(r.nd.filter(x => x !== "Height").join(", ")) + ": " + esc(FD_NOD) : "Add " + esc(R.missing.join(", "))}</td>`
-          : T.map(() => `<td class="small${over ? " fdred" : ""}">${cell(r, 1 / 3)}${over ? `<div>Concentrate ${fdF(cm, 2)} kg &gt; max ${fdF(R.maxMeal, 2)} kg</div>` : ""}</td>`).join("") + `<td class="small">${cell(r, 1)}<div class="muted">Total ${fdF(R.cmp.all.total, 2)} kg as fed</div></td>`}</tr>`; }).join("") || `<tr><td colspan="7" class="muted">${fdCatEmpty("meals")}</td></tr>`}</tbody>${(() => { const G = fdMealGrand(shown); if (!G.n) return "";
-      const gc = k => G.items.map(x => `<div><span>${esc(x.name)}</span> <b>${fdAmt(x, k)}</b></div>`).join("");
-      return `<tfoot><tr style="border-top:2px solid var(--line);background:var(--soft)"><td colspan="3"><b>${esc(T2("Grand total", "المجموع الكلي"))}</b><div class="small">${esc(fdCatLabel("meals"))} · ${G.n} ${esc(T2("horse(s)", "حصان"))}</div></td>${T.map(() => `<td class="small">${gc(1 / 3)}</td>`).join("")}<td class="small">${gc(1)}<div class="muted"><b>${esc(T2("Total", "الإجمالي"))} ${fdF(G.tot, 2)} kg</b> as fed</div></td></tr></tfoot>`; })()}</table></div></div>`;
+        ${r.stop ? `<td colspan="4" class="small fdred">${esc(r.why)}</td>`
+          : T.map(() => `<td class="small${over ? " fdred" : ""}">${cell(r, 1 / 3)}${over ? `<div>Concentrate ${fdF(cm, 2)} kg &gt; max ${fdF(R.maxMeal, 2)} kg</div>` : ""}</td>`).join("") + `<td class="small">${cell(r, 1)}<div class="muted">Total ${fdF(r.tot, 2)} kg as fed</div></td>`}</tr>`; };
+  const total = (list, label) => { const G = fdMealGrand(list); if (!G.n) return "";
+    const gc = k => G.items.map(x => `<div><span>${esc(x.name)}</span> <b>${fdAmt(x, k)}</b></div>`).join("");
+    return `<tr style="border-top:2px solid var(--line);background:var(--soft)"><td colspan="3"><b>${esc(label)}</b><div class="small">${esc(fdCatLabel("meals"))} · ${G.n} ${esc(T2("horse(s)", "حصان"))}</div></td>${T.map(() => `<td class="small">${gc(1 / 3)}</td>`).join("")}<td class="small">${gc(1)}<div class="muted"><b>${esc(T2("Total", "الإجمالي"))} ${fdF(G.tot, 2)} kg</b> as fed</div></td></tr>`; };
+  body.innerHTML = `<div class="panel"><div class="row">${fdCatHTML("meals")}<input id="fdQ" placeholder="Filter by name, ID or status…" value="${esc(FD_Q)}" style="max-width:260px"><span class="small muted">${shown.length} horse(s)</span><label class="bdchk">Summary output <select id="fdMealSrc" data-noother style="width:auto">${Object.entries(FD_MSRC).map(([v, l]) => `<option value="${v}"${v === FD_MEALSRC ? " selected" : ""}>${esc(T2(...l))}</option>`).join("")}</select></label><span class="spacer"></span>
+      ${T.map((t, i) => `<label class="bdchk">${esc(fdFeeding(i))} <input type="time" data-mt="${i}" value="${esc(t)}" style="width:120px"></label>`).join("")}
+      <label class="bdchk"><input type="checkbox" id="fdSyceOn"${FD_SYCE.on ? " checked" : ""}> ${esc(T2("By Syce Name", "حسب اسم السايس"))}</label><button id="fdMealPrint">🖨 Print / PDF</button><button id="fdMealXlsx">⬇ Excel</button></div>
+    <p class="small muted" style="margin:6px 0">${FD_MEALSRC === "ong" ? "Each horse's ongoing ration (typed in the Ration calculator, or its last saved final plan) divided into 3 equal meals." : "Each horse's daily ration (its saved plan; blank = Settings default) divided into 3 equal meals."} Body weight, height and feeding status are taken from saved data (Horses Data → Examination Sheet → prescription). Meal times are editable and saved for everyone. Red = concentrate per meal above the maximum.</p>
+    ${FD_SYCE.on && syces.length ? `<div class="row" style="margin:6px 0">${syces.map(g => `<label class="bdchk"><input type="checkbox" data-syce="${esc(g.key)}"${FD_SYCE.off.has(g.key) ? "" : " checked"}> <span>${esc(g.name || T2("(blank)", "(فارغ)"))}</span> (${g.rows.length})</label>`).join("")}<button class="small" id="fdSyceAll">Tick all</button><button class="small" id="fdSyceNone">Untick all</button></div>` : ""}
+    <div class="tbl"><table class="fdtab fdmeal"><thead><tr><th>No.</th><th>Horse</th><th>BWT · Height · Status</th>${T.map((t, i) => `<th>${esc(fdFeeding(i))}<div class="small">${esc(t)}</div></th>`).join("")}<th>Daily total</th></tr></thead>
+    <tbody>${FD_SYCE.on ? groups.map(g => `<tr style="background:var(--soft)"><td colspan="7"><b>${esc(T2("Syce Name", "اسم السايس"))}: ${esc(g.name)}</b> · ${g.rows.length} ${esc(T2("horse(s)", "حصان"))}</td></tr>` + g.rows.map(row).join("") + total(g.rows, fdSyceTotal(g))).join("") || `<tr><td colspan="7" class="muted">${listed.length ? "No Syce Name is ticked." : fdCatEmpty("meals")}</td></tr>` : shown.map(row).join("") || `<tr><td colspan="7" class="muted">${fdCatEmpty("meals")}</td></tr>`}</tbody><tfoot>${total(shown, T2("Grand total", "المجموع الكلي"))}</tfoot></table></div></div>`;
   $("#fdQ").addEventListener("input", e => { FD_Q = e.target.value; const p = e.target.selectionStart; render(true); const n = $("#fdQ"); if (n) { n.focus(); n.setSelectionRange(p, p); } });
   fdCatWire("meals");
+  $("#fdSyceOn").onchange = e => { FD_SYCE.on = e.target.checked; render(true); };
+  body.querySelectorAll("[data-syce]").forEach(el => el.onchange = () => { FD_SYCE.off[el.checked ? "delete" : "add"](el.dataset.syce); render(true); });
+  { const all = $("#fdSyceAll"); if (all) all.onclick = () => { FD_SYCE.off.clear(); render(true); }; const none = $("#fdSyceNone"); if (none) none.onclick = () => { syces.forEach(g => FD_SYCE.off.add(g.key)); render(true); }; }
+  $("#fdMealSrc").onchange = e => { FD_MEALSRC = e.target.value; render(true); };
   body.querySelectorAll("[data-mt]").forEach(el => el.onchange = async () => { const t = fdMealTimes(); t[+el.dataset.mt] = el.value || FD_MT0[+el.dataset.mt];
     await W(() => db.doc("config/feedMeals").set({times:t, updatedAt:new Date().toISOString()})); S.feedMeals = {times:t}; toast("Meal time saved."); render(true); });
   $("#fdMealPrint").onclick = () => fdMealPrint(shown);
-  $("#fdMealXlsx").onclick = () => { const out = [["No.","Patient ID","Name","Name (English)","BWT kg","Height cm","Feeding status","Saved data","Feed", ...T.map((t, i) => `Meal ${i + 1} (${t})`), "Daily total", "Unit"]];
-    shown.forEach(r => { const b = [r.h.listNo || "", r.h.pid || "", r.h.name || "", r.h.nameEn || "", r.inp.bw ?? "", r.inp.height ?? "", r.inp.status || "", r.nd.length ? r.nd.join(", ") + ": " + FD_NOD : ""];
-      if (r.stop) out.push([...b, r.nd.some(x => x !== "Height") ? FD_NOD : "Add " + r.R.missing.join(", ")]);
-      else r.items.forEach(x => { const g = x.grams || x.cat === "Supplement", f = g ? 1000 : 1, d = g ? 0 : 2; out.push([...b, x.name, ...T.map(() => +(x.used * f / 3).toFixed(d)), +(x.used * f).toFixed(d), g ? "g" : "kg"]); }); });
-    { const G = fdMealGrand(shown); if (G.n) { out.push([]); G.items.forEach((x, i) => { const f = x.grams ? 1000 : 1, d = x.grams ? 0 : 2; out.push([i ? "" : "Grand total", "", i ? "" : fdCatLabel("meals"), i ? "" : G.n + " horse(s)", "", "", "", "", x.name, ...T.map(() => +(x.used * f / 3).toFixed(d)), +(x.used * f).toFixed(d), x.grams ? "g" : "kg"]); }); out.push(["", "", "", "", "", "", "", "", "Total kg as fed", ...T.map(() => +(G.tot / 3).toFixed(2)), +G.tot.toFixed(2), "kg"]); } }
-    saveFile(`feeding_3_meals_${fdCatFile("meals")}${today()}.xlsx`, makeXlsx([{name:"3 meals", rows:out}])); };
+  $("#fdMealXlsx").onclick = () => { const out = [["No.","Patient ID","Name","Name (English)","BWT kg","Height cm","Feeding status","Saved data","Feed", ...T.map((t, i) => `${fdFeeding(i)} (${t})`), "Daily total", "Unit", ...(FD_SYCE.on ? ["Syce Name"] : [])]];
+    const horse = r => { const from = out.length; const b = [r.h.listNo || "", r.h.pid || "", r.h.name || "", r.h.nameEn || "", r.inp.bw ?? "", r.inp.height ?? "", r.inp.status || "", r.nd.length ? r.nd.join(", ") + ": " + FD_NOD : ""];
+      if (r.stop) out.push([...b, r.why]);
+      else r.items.forEach(x => { const g = x.grams || x.cat === "Supplement", f = g ? 1000 : 1, d = g ? 0 : 2; out.push([...b, x.name, ...T.map(() => +(x.used * f / 3).toFixed(d)), +(x.used * f).toFixed(d), g ? "g" : "kg"]); });
+      if (FD_SYCE.on) out.slice(from).forEach(line => { line[13] = fdSyceName(r.h); }); };
+    const sum = (list, label) => {      const G = fdMealGrand(list); if (G.n) { out.push([]); G.items.forEach((x, i) => { const f = x.grams ? 1000 : 1, d = x.grams ? 0 : 2; out.push([i ? "" : label, "", i ? "" : fdCatLabel("meals"), i ? "" : G.n + " horse(s)", "", "", "", "", x.name, ...T.map(() => +(x.used * f / 3).toFixed(d)), +(x.used * f).toFixed(d), x.grams ? "g" : "kg"]); }); out.push(["", "", "", "", "", "", "", "", "Total kg as fed", ...T.map(() => +(G.tot / 3).toFixed(2)), +G.tot.toFixed(2), "kg"]); } };
+    if (FD_SYCE.on) groups.forEach(g => { g.rows.forEach(horse); sum(g.rows, fdSyceTotal(g)); }); else shown.forEach(horse);
+    sum(shown, "Grand total");
+    saveFile(`feeding_3_meals_${FD_MEALSRC === "ong" ? "ongoing" : "required"}_${fdCatFile("meals")}${today()}.xlsx`, makeXlsx([{name:"3 meals", rows:out}])); };
 }
 function fdMealPrint(rows){
   const T = fdMealTimes(), c = (r, k) => r.items.map(x => `${esc(x.name)} <b>${fdAmt(x, k)}</b>`).join("<br>");
-  const inner = `<h1>Feeding – 3 meals</h1><p><b>${esc(fdCatLabel("meals"))}</b> · ${rows.length} ${T2("horse(s)", "حصان")} · ${esc(dshow(today()))} · ${T.map((t, i) => `Meal ${i + 1}: ${esc(t)}`).join(" · ")}</p>
-    <table><thead><tr><th>No.</th><th>Horse</th><th>BWT · Height · Status</th>${T.map((t, i) => `<th>Meal ${i + 1} (${esc(t)})</th>`).join("")}<th>Daily total</th></tr></thead><tbody>
-    ${rows.map(r => `<tr><td>${esc(r.h.listNo || "")}</td><td>${esc(fdHName(r.h))}${r.h.pid ? "<br>" + T2("ID", "رقم") + " " + esc(r.h.pid) : ""}</td><td>${r.inp.bw === null ? "" : esc(fdF(r.inp.bw, 0)) + " kg"}${r.inp.height === null ? "" : "<br>" + esc(heightShow(r.inp.height))}${r.inp.status ? "<br>" + esc(r.inp.status) : ""}${r.nd.length ? `<br><span style="color:#b00">${esc(r.nd.join(", "))}: ${esc(FD_NOD)}</span>` : ""}</td>
-      ${r.stop ? `<td colspan="4" style="color:#b00">${r.nd.some(x => x !== "Height") ? esc(FD_NOD) : "Add " + esc(r.R.missing.join(", "))}</td>` : T.map(() => `<td>${c(r, 1 / 3)}</td>`).join("") + `<td>${c(r, 1)}</td>`}</tr>`).join("")}</tbody>${(() => { const G = fdMealGrand(rows); if (!G.n) return ""; const gc = k => G.items.map(x => `${esc(x.name)} <b>${fdAmt(x, k)}</b>`).join("<br>");
-      return `<tfoot><tr style="border-top:2px solid #333;background:#eef3f6;-webkit-print-color-adjust:exact;print-color-adjust:exact"><td colspan="3"><b>${esc(T2("Grand total", "المجموع الكلي"))}</b><br>${esc(fdCatLabel("meals"))} · ${G.n} ${esc(T2("horse(s)", "حصان"))}</td>${T.map(() => `<td>${gc(1 / 3)}</td>`).join("")}<td>${gc(1)}<br><b>${esc(T2("Total", "الإجمالي"))} ${fdF(G.tot, 2)} kg</b></td></tr></tfoot>`; })()}</table>
+  const head = `<thead><tr><th>No.</th><th>Horse</th><th>BWT · Height · Status</th>${T.map((t, i) => `<th>${esc(fdFeeding(i))} (${esc(t)})</th>`).join("")}<th>Daily total</th></tr></thead>`;
+  const line = r => `<tr><td>${esc(r.h.listNo || "")}</td><td>${esc(fdHName(r.h))}${r.h.pid ? "<br>" + T2("ID", "رقم") + " " + esc(r.h.pid) : ""}</td><td>${r.inp.bw === null ? "" : esc(fdF(r.inp.bw, 0)) + " kg"}${r.inp.height === null ? "" : "<br>" + esc(heightShow(r.inp.height))}${r.inp.status ? "<br>" + esc(r.inp.status) : ""}${r.nd.length ? `<br><span style="color:#b00">${esc(r.nd.join(", "))}: ${esc(FD_NOD)}</span>` : ""}</td>
+      ${r.stop ? `<td colspan="4" style="color:#b00">${esc(r.why)}</td>` : T.map(() => `<td>${c(r, 1 / 3)}</td>`).join("") + `<td>${c(r, 1)}</td>`}</tr>`;
+  const total = (list, label) => { const G = fdMealGrand(list); if (!G.n) return ""; const gc = k => G.items.map(x => `${esc(x.name)} <b>${fdAmt(x, k)}</b>`).join("<br>");
+    return `<tr style="border-top:2px solid #333;background:#eef3f6;-webkit-print-color-adjust:exact;print-color-adjust:exact"><td colspan="3"><b>${esc(label)}</b><br>${esc(fdCatLabel("meals"))} · ${G.n} ${esc(T2("horse(s)", "حصان"))}</td>${T.map(() => `<td>${gc(1 / 3)}</td>`).join("")}<td>${gc(1)}<br><b>${esc(T2("Total", "الإجمالي"))} ${fdF(G.tot, 2)} kg</b></td></tr>`; };
+  const grand = T2("Grand total", "المجموع الكلي");
+  const tables = !FD_SYCE.on ? `<table>${head}<tbody>${rows.map(line).join("")}</tbody><tfoot>${total(rows, grand)}</tfoot></table>`
+    : fdSyceGroups(rows).map((g, i) => `<div${i ? ' style="break-before:page"' : ""}><h2>${esc(T2("Syce Name", "اسم السايس"))}: ${esc(g.name)}</h2><table>${head}<tbody>${g.rows.map(line).join("")}${total(g.rows, fdSyceTotal(g))}</tbody></table></div>`).join("")
+      + `<h2 style="margin-top:18px">${esc(grand)}</h2><table>${head}<tbody>${total(rows, grand)}</tbody></table>`;
+  const inner = `<h1>Feeding – 3 meals – ${esc(T2(...FD_MSRC[FD_MEALSRC]))}</h1><p><b>${esc(fdCatLabel("meals"))}</b> · ${rows.length} ${T2("horse(s)", "حصان")} · ${esc(dshow(today()))} · ${T.map((t, i) => `${esc(fdFeeding(i))}: ${esc(t)}`).join(" · ")}</p>
+    ${tables}
     <p style="margin-top:24px">Veterinarian Doctor: ____________________</p>`;
   openPrint(docPage("Feeding 3 meals", inner));
 }
