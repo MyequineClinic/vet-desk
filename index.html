@@ -2306,12 +2306,15 @@ function fdPrintBlock(h, P, R){
     <p data-notr><b>${esc(T2("Adjustment suggestions:", "اقتراحات التعديل:"))}</b></p><ul data-notr>${fdOwnerTips(R, ong).map(x => `<li>${esc(x)}</li>`).join("")}</ul>${fdTimingHTML()}
     ${P.notes ? `<p><b>Notes:</b> ${esc(P.notes)}</p>` : ""}${G.need ? `<h3>Gradual change of ration</h3>${fdGradHTML(G, true)}` : ""}<p style="margin-top:30px">Veterinarian Doctor: ____________________</p>`;
 }
+// v138: the same summary box as in the All horses summary, for one horse
+const fdOneTotalsHTML = (h, R) => `<div style="margin-top:14px">${fdTotalsHTML({groups:[{rows:[{h, R, stop:false}]}], nost:[]}, "std", false)}</div>`;
+const fdWithTotals = (block, h, R) => block.replace('<p style="margin-top:30px">Veterinarian Doctor', () => fdOneTotalsHTML(h, R) + '<p style="margin-top:30px">Veterinarian Doctor');
 // A4: if the page runs over by 1–4 lines it is scaled down to fit one page; more than that prints on as many pages as needed
 const FIT1 = `<style>@page{size:A4;margin:10mm}</style><script>(function(){var b=document.body;b.style.margin="0";b.style.width="190mm";var px=96/25.4,av=277*px,h=b.scrollHeight,line=20;if(h>av&&h<=av+4*line){b.style.zoom=(av/h*0.99).toFixed(3);}})()<\/script>`;
 const fit1 = html => html.replace("</body>", FIT1 + "</body>");
 function fdPrint(R){
   const h = (S.horses || []).find(x => x._id === FD.hid) || {};
-  openPrint(fit1(docPage("Feeding plan " + fdHName(h), fdPrintBlock(h, FD.plan, R))));
+  openPrint(fit1(docPage("Feeding plan " + fdHName(h), fdWithTotals(fdPrintBlock(h, FD.plan, R), h, R))));
 }
 // the plan of a horse for printing: the one open in the calculator, else its saved plan, else its feeding-status group
 function fdPlanFor(h){
@@ -2324,7 +2327,7 @@ function fdFormPrint(sel){
   const hs = sel === "all" ? fdHorses() : (S.horses || []).filter(h => h._id === sel); if (!hs.length) { toast("Choose a horse."); return; }
   const parts = hs.map(h => { const {inp, P} = fdPlanFor(h), R = feedCalc(inp, P), nd = fdNoData(inp).filter(x => x !== "Height");
     if (nd.length || R.missing.length) return `<h1>Feeding plan – ${esc(fdHName(h))}</h1><p style="color:#b00">${esc(nd.length ? nd.join(", ") + ": " + FD_NOD : "To calculate, add: " + R.missing.join(", "))}</p>`;
-    return fdPrintBlock(h, P, R); });
+    return sel === "all" ? fdPrintBlock(h, P, R) : fdWithTotals(fdPrintBlock(h, P, R), h, R); });
   const html = docPage(sel === "all" ? "Feeding formulation – all horses" : "Feeding formulation " + fdHName(hs[0]), parts.join('<div style="break-before:page"></div>'));
   openPrint(sel === "all" ? html : fit1(html));
 }
@@ -2442,12 +2445,14 @@ function fdSelPanel(g, gi){
 }
 function fdCalcAllView(body, scope){
   const D = fdAllData(), G = D.groups, ok = G.flatMap(g => g.rows.filter(r => !r.stop));
-  body.innerHTML = `<div class="panel"><div class="row" style="align-items:flex-end">${scope}<span class="small muted">${G.length} feeding status group(s) · ${ok.length} horse(s) ready</span><span class="spacer"></span>
+  // v138: the screen shows only the horses of the chosen category (as in All horses summary)
+  const V = G.map((g, gi) => ({g:Object.assign({}, g, {rows:g.rows.filter(r => fdCatMatch("gen", r.h))}), gi})).filter(x => x.g.rows.length), shown = V.flatMap(x => x.g.rows), nost = D.nost.filter(x => fdCatMatch("gen", x.h));
+  body.innerHTML = `<div class="panel"><div class="row" style="align-items:flex-end">${scope}<span class="small muted">${V.length} feeding status group(s) · ${shown.filter(r => !r.stop).length} horse(s) ready</span><span class="spacer"></span>
       <label style="max-width:260px">${esc(T2("Selection of parameters", "اختيار المعايير"))}<select id="faPsel" data-noother><option value="all"${FD_PSEL === "all" ? " selected" : ""}>${esc(T2("Same for all groups", "نفسها لكل المجموعات"))}</option><option value="group"${FD_PSEL === "group" ? " selected" : ""}>${esc(T2("Group by group", "مجموعة بمجموعة"))}</option></select></label><button id="faChart">📊 Min &amp; standard chart</button>${fdCatHTML("gen")}<label style="max-width:300px">Summary output<select id="faMode" data-noother><option value="cmp"${FD_SUMMODE === "cmp" ? " selected" : ""}>Comparison (Ongoing, Required, Short)</option><option value="req"${FD_SUMMODE === "req" ? " selected" : ""}>Only Required / Recommended</option></select></label><label style="max-width:240px">Requirement<select id="faReq" data-noother><option value="std"${FD_SUMREQ === "std" ? " selected" : ""}>Standard requirement</option><option value="min"${FD_SUMREQ === "min" ? " selected" : ""}>Minimum requirement</option><option value="both"${FD_SUMREQ === "both" ? " selected" : ""}>Both standard and minimum</option><option value="grp"${FD_SUMREQ === "grp" ? " selected" : ""}>${esc(T2("Per group (as chosen in each group)", "حسب كل مجموعة (كما اختير)"))}</option></select></label><button class="pri" id="faSum">📄 Generate summary (Print / PDF)</button><button id="faXlsx">⬇ Summary Excel</button><button id="faDraft">Save draft for all</button><button id="faFinal">Save final for all</button></div>
     <p class="small muted" style="margin:6px 0 0">Horses are grouped by their saved feeding status. Set the selections (point 2) for each group. Each horse's own data – body weight, height, body score, age (point 1) – is taken automatically from saved data (Horses Data → Examination Sheet → prescription) and is shown in the generated summary. Horses with missing data are listed and skipped. <a href="#" data-fdereq="1" data-notr>ⓘ ${esc(T2("Energy requirements & references", "احتياجات الطاقة والمراجع"))}</a></p></div>
-    ${D.nost.length ? `<div class="panel"><h3 style="margin:0 0 4px">Feeding status not saved</h3><p class="small fdred" style="margin:0">${D.nost.map(x => `<span class="ar">${esc(fdHName(x.h))}</span> (${esc(x.nd.join(", "))}: ${esc(FD_NOD)})`).join(" · ")}</p><p class="small muted" style="margin:4px 0 0">Add the feeding status in Horses Data to include these horses.</p></div>` : ""}
-    ${G.length ? (FD_PSEL === "all" ? fdSelPanel({st:"", all:true, P:G[0].P, rows:G.flatMap(g => g.rows)}, 0) + G.map((g, gi) => `<div class="panel fdgrp">${fdGrpHead(g, gi)}${fdGrpResults(g)}</div>`).join("")
-      : G.map((g, gi) => fdSelPanel(g, gi).replace(/<\/div>\s*$/, fdGrpResults(g) + "</div>")).join("")) : '<div class="panel muted">No horses with a saved feeding status yet.</div>'}`;
+    ${nost.length ? `<div class="panel"><h3 style="margin:0 0 4px">Feeding status not saved</h3><p class="small fdred" style="margin:0">${nost.map(x => `<span class="ar">${esc(fdHName(x.h))}</span> (${esc(x.nd.join(", "))}: ${esc(FD_NOD)})`).join(" · ")}</p><p class="small muted" style="margin:4px 0 0">Add the feeding status in Horses Data to include these horses.</p></div>` : ""}
+    ${V.length ? (FD_PSEL === "all" ? fdSelPanel({st:"", all:true, P:G[0].P, rows:shown}, 0) + V.map(({g, gi}) => `<div class="panel fdgrp">${fdGrpHead(g, gi)}${fdGrpResults(g)}</div>`).join("")
+      : V.map(({g, gi}) => fdSelPanel(g, gi).replace(/<\/div>\s*$/, fdGrpResults(g) + "</div>")).join("")) : `<div class="panel muted">${G.length ? esc(fdCatEmpty("gen")) : "No horses with a saved feeding status yet."}</div>`}`;
   const mixes = feedsOf("Concentrate"), pellets = feedsOf("Pellet");
   body.querySelectorAll("[data-gf]").forEach(el => el.onchange = () => { const P = G[+el.dataset.gi].P, k = el.dataset.gf; P[k] = k === "notes" ? el.value.trim() : el.value; if (k === "notes") return; P.adj = {};
     if (k === "mode") { const okl = P.mode === "mix" ? mixes : pellets; if (!okl.includes(P.conc1)) P.conc1 = okl[0] || ""; if (P.mode === "both" && !fdConcs(P).length) P.concs = [{name:mixes[0] || "", part:100}]; }
@@ -2458,7 +2463,7 @@ function fdCalcAllView(body, scope){
   body.querySelectorAll("[data-gcd]").forEach(el => el.onclick = () => { const [gi, i] = el.dataset.gcd.split(":"); setC(gi, c => { c.splice(+i, 1); }); });
   body.querySelectorAll("[data-gadd]").forEach(el => el.onclick = () => setC(el.dataset.gadd, c => { const used = c.map(x => x.name), nx = mixes.find(m => !used.includes(m)) || mixes[0] || ""; c.push({name:nx, part:0}); c.forEach(x => x.part = Math.round(100 / c.length)); }));
   const saveAll = status => { if (!ok.length) return toast("No horse is ready – check the missing data.");
-    confirmBox(`Save the feeding plans (${status === "Final" ? "final" : "draft"}) for ${ok.length} horse(s)? Horses with missing data are skipped.`, async () => {
+    confirmBox(`Save the feeding plans (${status === "Final" ? "final" : "draft"}) for ${ok.length} horse(s)${FD_CAT.gen.c === "all" ? "" : " (all horses, not only the category shown)"}? Horses with missing data are skipped.`, async () => {
       let n = 0; for (const g of G) for (const r of g.rows) { if (r.stop) continue; const rec = fdRecord(r.h, r.inp, r.P || g.P, r.R, status); await W(() => db.collection("feedingPlans").add(rec)); await saveHorseFields(r.h, {feedPlan:Object.assign({}, rec.plan, {status, savedAt:rec.savedAt})}); n++; }
       toast(`Feeding plan saved for ${n} horse(s).`); }); };
   $("#faDraft").onclick = () => saveAll("Draft"); $("#faFinal").onclick = () => saveAll("Final");
@@ -2531,6 +2536,13 @@ function fdTotalsHTML(D, lvl, both){
     <table data-notr><thead><tr><th>${esc(T2("Item", "البند"))}</th><th>${esc(T2("Type", "النوع"))}</th><th style="text-align:right">${esc(T2("Horses", "الخيل"))}</th><th style="text-align:right">${esc(T2("Per day", "يومياً"))}</th><th style="text-align:right">${esc(T2("Per week", "أسبوعياً"))}</th><th style="text-align:right">${esc(T2("Per month", "شهرياً"))}</th></tr></thead><tbody>
       ${items.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(T2(...TY[x.type]))}</td><td style="text-align:right">${x.n}</td><td style="text-align:right">${amt(x.kg, x.type === "s")}</td><td style="text-align:right">${amt(x.kg * 7, x.type === "s")}</td><td style="text-align:right">${amt(x.kg * 30, x.type === "s")}</td></tr>`).join("")}
       ${["h", "f"].filter(t => items.some(x => x.type === t)).map(t => `<tr style="font-weight:bold"><td>${esc(T2("Total " + TY[t][0].toLowerCase(), "إجمالي " + TY[t][1]))}</td><td></td><td></td><td style="text-align:right">${amt(tot(t))}</td><td style="text-align:right">${amt(tot(t) * 7)}</td><td style="text-align:right">${amt(tot(t) * 30)}</td></tr>`).join("")}</tbody></table>`;
+}
+// v138: the same totals for each horse category (categories as in the Horses drop-down, so a pony mare counts under Pony and Mare)
+function fdCatTotalsHTML(D, levels){
+  return FD_CATS.filter(c => !["all","names"].includes(c[0])).map(([c, en, ar]) => {
+    const was = FD_CAT.gen.c; FD_CAT.gen.c = c; const C = fdCatData(D); FD_CAT.gen.c = was;
+    const n = C.groups.reduce((t, g) => t + g.rows.filter(r => !r.stop).length, 0); if (!n) return "";
+    return levels.map(([lv, both]) => fdTotalsHTML(C, lv, both).replace(/<h2[^>]*>[\s\S]*?<\/h2>/, `<h3 style="margin:14px 0 4px" data-notr>${esc(T2(en, ar) + " – " + n + T2(" horse(s)", " حصان") + (typeof lv !== "function" && (both || lv === "min") ? " – " + T2(...FD_REQL[lv === "min" ? "min" : "std"]) : ""))}</h3>`)).join(""); }).join("");
 }
 // v137: comparison output – the summary box also totals Ongoing, Required / Recommended and Short / Surplus
 function fdOngTotalsHTML(D, lvl, both){
@@ -2624,6 +2636,7 @@ function fdAllPrint(D){
     <h2 style="margin:0 0 6px" data-notr>${esc(T2("Adjustment suggestions (for all horses)", "اقتراحات التعديل (لكل الخيل)"))}</h2><ul data-notr>${fdCommonTips(D).map(x => `<li>${esc(x)}</li>`).join("")}</ul>${fdTimingHTML()}
     <div style="margin-top:14px">${fdExplainHTML(true)}</div>
     <div style="break-before:page"></div>${FD_SUMREQ === "grp" ? fdTotalsHTML(D, st => fdGreq(st), false) : LV.map(lv => fdTotalsHTML(D, lv, both)).join('<div style="height:14px"></div>')}
+    ${FD_CAT.gen.c === "all" ? `<h2 style="margin:18px 0 0" data-notr>${esc(T2("Summary by category", "الملخص حسب الفئة"))}</h2><p data-notr>${esc(T2("A pony is counted under Pony and also under its own type (mare, stallion, geld or foal).", "يحسب البوني ضمن البوني وأيضاً ضمن نوعه (فرس أو فحل أو مخصي أو فلو)."))}</p>${fdCatTotalsHTML(D, FD_SUMREQ === "grp" ? [[st => fdGreq(st), false]] : LV.map(lv => [lv, both]))}` : ""}
     ${mode === "cmp" ? (FD_SUMREQ === "grp" ? fdOngTotalsHTML(D, st => fdGreq(st), false) : LV.map(lv => fdOngTotalsHTML(D, lv, both)).join("")) : ""}
     <p style="margin-top:24px">Veterinarian Doctor: ____________________</p>`;
   openPrint(docPage(T2("Feeding summary all horses", "ملخص التغذية كل الخيل"), inner).replace("</head>", "<style>@page{size:A4 landscape;margin:10mm}body{margin:0}</style></head>"));
