@@ -771,6 +771,8 @@ const FD_NEWST = [
   {status:"Growing (24-48 months)", DE_Mcal_per_kgBW:0.0418, CP_g_per_kgBW:1.667, Ca_g_per_kgBW:0.05, P_g_per_kgBW:0.028, Lys_g_per_kgBW:0.0718, CP_pct_ration:"10–12%", source:"NRC 2007 growing horse, 24 months (≈450 kg, 500 kg mature), no exercise – approximation", notes:"Add the exercise level when the young horse is in work"},
   {status:"Show jumping – competition (heavy)", DE_Mcal_per_kgBW:0.0532, CP_g_per_kgBW:1.724, Ca_g_per_kgBW:0.08, P_g_per_kgBW:0.058, Lys_g_per_kgBW:0.07413, CP_pct_ration:"11–12%", source:"NRC 2007 heavy exercise (26.6 Mcal/500 kg = 22.3 MJ DE/100 kg); MSD: frequent strenuous shows / stadium jumping = 1.6 × maintenance", notes:"Jumpers competing often or over big tracks; training-level jumpers stay on Show jumping"},
   {status:"Mature and training", DE_Mcal_per_kgBW:0.0466, CP_g_per_kgBW:1.536, Ca_g_per_kgBW:0.07, P_g_per_kgBW:0.042, Lys_g_per_kgBW:0.06605, CP_pct_ration:"10–12%", source:"NRC 2007 moderate exercise (23.3 Mcal/500 kg)", notes:"Adult horse in regular training"}];
+// v143: "Breeding" – stallion / mare in the breeding programme. Stallions use Stallion (breeding), pregnant and lactating mares their own stage.
+{ const M = (FREF.statuses || []).find(x => x.status === "Maintenance"); if (M) FD_NEWST.push(Object.assign({}, M, {status:"Breeding", source:M.source, notes:"Open broodmare – same values as Maintenance; pregnancy and lactation stages are taken from Breeding Mgt"})); }
 const fdStatusList = base => { const out = base.slice(); FD_NEWST.forEach(x => { if (out.some(y => y.status === x.status)) return; if (/^Show jumping – /.test(x.status)) { const j = out.findIndex(y => y.status === "Show jumping"); out.splice(j >= 0 ? j + 1 : out.length, 0, x); return; } const i = out.findIndex(y => /18-24/.test(y.status)); x.status.startsWith("Growing") && i >= 0 ? out.splice(i + 1, 0, x) : out.splice(Math.max(0, out.findIndex(y => /^Pregnant/.test(y.status))), 0, x); }); return out; };
 const FCFG = () => { const c = S.feedCfg || {}, r = FREF || {};
   return {settings:Object.assign({}, r.settings || {}, c.settings || {}), statuses:fdStatusList(c.statuses || r.statuses || []), bcs:c.bcs || r.bcs || [], ratios:(() => { const L = [...(c.ratios || r.ratios || [])]; if (!L.some(x => x.ratio === "60:40")) L.push({ratio:"60:40", hay:0.6}); return L.sort((x, y) => fdN(x.hay) - fdN(y.hay)); })(),
@@ -943,7 +945,8 @@ const bwtTxt = (bw, std, bcs) => { const m = bwtMark(bw, std, bcs); if (!m) retu
 // body weight, height, BCS, status – Horses Data first, then the latest Examination Sheet, then the latest prescription
 // v142: feeding status from Breeding Mgt – pregnant (by month), lactating (by months since foaling); "" = keep Horses Data
 function fdBreedStatus(h, saved){
-  if (bdKind(h) === "stallion" || bdKind(h) === "gelding") return "";
+  if (bdKind(h) === "stallion") return saved === "Breeding" ? "Stallion (breeding)" : "";
+  if (bdKind(h) === "gelding") return "";
   const st = bdPreg(h), now = today(), names = bdNames(h);
   const foaled = [...(BX().foals || []).filter(f => names.includes(hk(f.mare))).map(f => f.date),
     ...(BX().preg || []).filter(r => r.status === "Foaled" && bdIsH(h, r)).map(r => r.foaled)].filter(d => d && d <= now).sort().pop();
@@ -956,6 +959,45 @@ function fdBreedStatus(h, saved){
   if ((st.known && !st.pregnant && /^Pregnant/.test(saved)) || (foaled && /^(Lactating|Pregnant)/.test(saved))) return "Maintenance";
   return "";
 }
+// v144: the saved status never changes by itself. Age and pregnancy changes are only suggested on the Horses Data page and applied after you confirm.
+// Age: foal → growing → adult (stallion / mare). An adult saved as Maintenance (e.g. a stallion no longer used for breeding) is left as it is.
+function fdAgeStatus(h, saved){
+  const m = fdAgeM(fdDob(h)), grow = /^(Foal|Growing)/.test(saved), adult = bdKind(h) === "stallion" ? "Stallion (non-breeding)" : "Maintenance";
+  if (m === null || !isFinite(m) || m < 0) return "";
+  if (m < 48) { const auto = !saved || grow || saved === "Maintenance" || /^Stallion \(non/.test(saved); if (!auto && m >= 18) return "";
+    return m < 12 ? "Foal (weanling 4-6 months)" : m < 18 ? "Growing (yearling 12-18 months)" : m < 24 ? "Growing (18-24 months)" : "Growing (24-48 months)"; }
+  return !saved || grow ? adult : "";
+}
+function fdStatusNow(h){
+  const saved = h.feedStatus || "";
+  if (saved === "Breeding" && bdKind(h) === "stallion") return {status:"Stallion (breeding)", src:"Horses Data"};
+  return {status:saved, src:saved ? "Horses Data" : ""};
+}
+// the change suggested for one horse (pregnancy first, then age); null = none, or you chose to keep the saved status
+function fdStatusProposal(h){
+  const saved = h.feedStatus || "", br = bdKind(h) === "stallion" ? "" : fdBreedStatus(h, saved), to = br || fdAgeStatus(h, saved);
+  if (!to || to === saved || h.fsKeep === saved + ">" + to) return null;
+  return {h, from:saved, to, why:br ? "Pregnancy / foaling (Breeding Mgt)" : "Age"};
+}
+const fdProposals = () => (S.horses || []).map(fdStatusProposal).filter(Boolean);
+function fdNoticeHTML(){
+  const L = fdProposals(); if (!L.length) return "";
+  return `<div id="fsNotice" style="border:2px solid var(--warn);border-radius:8px;padding:8px 10px;margin:8px 0;background:var(--soft)"><b>🔔 ${L.length} feeding status change(s) suggested</b> <span class="small muted">– nothing changes until you press Apply.</span>
+    <div style="max-height:220px;overflow:auto;margin:6px 0">${L.map(x => `<label class="small" style="display:block;padding:3px 0;text-transform:none;letter-spacing:0"><input type="checkbox" data-fsid="${esc(x.h._id)}" checked style="width:auto;margin-right:6px"><b class="ar">${esc(hNm(x.h))}</b>: ${esc(x.from || "not set")} → <b>${esc(x.to)}</b> <span class="muted">(${esc(x.why)})</span></label>`).join("")}</div>
+    <button type="button" class="small pri" id="fsApply">Apply ticked</button> <button type="button" class="small" id="fsKeep">Keep current for ticked</button></div>`;
+}
+function fdNoticeWire(root){
+  const picked = () => { const ids = new Set([...root.querySelectorAll("[data-fsid]:checked")].map(x => x.dataset.fsid)); return fdProposals().filter(x => ids.has(x.h._id)); };
+  const run = (btn, patch, msg) => { if (btn) btn.onclick = () => { const L = picked(); if (!L.length) return toast("Tick at least one horse.");
+    confirmBox(`${msg} – ${L.length} horse(s)?`, async () => { for (const x of L) await saveHorseFields(x.h, patch(x)); toast("Saved."); }); }; };
+  run(root.querySelector("#fsApply"), x => ({feedStatus:x.to, fsKeep:""}), "Change the feeding status");
+  run(root.querySelector("#fsKeep"), x => ({fsKeep:x.from + ">" + x.to}), "Keep the current feeding status");
+}
+function fdStatusText(h){
+  const x = fdStatusNow(h); if (!x.status) return "";
+  const p = bdPreg(h), extra = /^Pregnant/.test(x.status) && p.pregnant && p.days !== null && p.days >= 0 ? " – " + p.days + " days pregnant" : "";
+  return x.status + extra;
+}
 function fdSaved(h){
   const src = {}, pk = {pid:h.pid || "", name:h.name || h.nameEn || ""};
   let fr = null; try { fr = typeof fileRec === "function" ? fileRec(pk) : null; } catch(e){}
@@ -966,8 +1008,7 @@ function fdSaved(h){
   let height = N(h.heightCm); if (height !== null) src.height = "Horses Data";
   else if (N(fd.heightHands) !== null && typeof hhToCm === "function") { height = N(hhToCm(fd.heightHands)); src.height = "Examination Sheet " + dshow(fdate); }
   let bcs = N(h.bcs); if (bcs !== null) src.bcs = "Horses Data"; else if (N(fd.bcs) !== null) { bcs = N(fd.bcs); src.bcs = "Examination Sheet " + dshow(fdate); }
-  let status = h.feedStatus || ""; if (status) src.status = "Horses Data";
-  const bf = fdBreedStatus(h, status); if (bf) { status = bf; src.status = "Breeding Mgt"; }
+  const sn = fdStatusNow(h), status = sn.status; if (status) src.status = sn.src;
   return {bw, bcs, status, height, src};
 }
 const fdInputs = h => { const v = fdSaved(h); return {hid:h._id, bw:v.bw, bcs:v.bcs, status:v.status, height:v.height, matureBw:N(h.matureBw), dob:fdDob(h), breed:hBreed(h), lengthIn:N(h.lengthIn)}; };
@@ -3800,6 +3841,11 @@ function rxAdviceParts(v){
     let rest = seg, every = 0, after = [], dur = 0;
     rest = rest.replace(new RegExp("\\bevery\\s+(\\d+)\\s*" + unit, "i"), (m, n, u) => { every = Math.max(1, Math.round(+n * U(u))); return " "; });
     rest = rest.replace(new RegExp("\\b(?:after|in)\\s+(\\d+)\\s*" + unit, "ig"), (m, n, u) => { after.push(Math.max(1, Math.round(+n * U(u)))); return " "; });
+    // v143: a repeating instruction without a number of days – "apply cold therapy daily" – stays until Completed
+    if (!every) every = /\b(every other day|alternate days?|on alternate|eod)\b|يوم(اً)? بعد يوم/i.test(seg) ? 2
+      : /\btwice (a|per) week\b|\btwice weekly\b/i.test(seg) ? 3.5
+      : /\b(weekly|once (a|per) week|every week)\b|أسبوعي/i.test(seg) ? 7
+      : /\b(daily|(every|each) (day|morning|evening|night)|(once|twice|thrice|\d+ times?) (a|per) day|bid|tid|qid|sid|o\.?d|b\.?d)\b|يومي|كل يوم/i.test(seg) ? 1 : 0;
     const m = rest.match(new RegExp("(\\d+)\\s*(?:more\\s+)?" + unit, "i")); if (m) dur = Math.max(1, Math.round(+m[1] * U(m[2])));
     const until = RX_UNTIL.test(seg);
     if (until || every || dur || after.length) out.push({src, text:seg, until, every, dur, after});
@@ -3812,9 +3858,11 @@ function rxAdviceSchedule(v, a){
   if (off < 0) return out;
   const step = a.every || 1, endless = a.until || (!!a.every && !a.dur);
   const daily = endless || !!a.dur || !!a.every; // "after 7 days" alone is one reminder on that day
-  const run = daily && (endless || off < a.dur) && off % step === 0;
+  const hit = step === 3.5 ? [0, 3].includes(off % 7) : off % step === 0; // twice a week = days 0, 3, 7, 10
+  const run = daily && (endless || off < a.dur) && hit;
   const check = a.after.includes(off);
-  if (run || check) out.today.push({n:Math.floor(off / step) + 1});
+  if (run || check) out.today.push({n:step === 3.5 ? Math.floor(off / 7) * 2 + (off % 7 ? 2 : 1) : Math.floor(off / step) + 1});
+  out.open = endless && !a.until;
   out.of = endless ? null : daily ? Math.ceil(a.dur / step) : 1;
   out.once = !daily; out.check = check && !run;
   out.pending = !!out.today.length || (daily && (endless || Math.ceil((off + 1) / step) * step < a.dur)) || a.after.some(n => n > off);
@@ -3890,7 +3938,7 @@ function homeTxHTML(){
   const info = ({v, l, d, date}) => [N(l.dose) !== null ? `${fmt(l.dose, 3)} ${l.basis || ""}` : "", N(l.vol) !== null ? `${fmt(l.vol, 1)} ml` : "", l.route, l.freq,
     when(d), (rxTitle(v) || "prescribed " + dshow(date)), l.instr].filter(Boolean).join(" · ");
   const btn = (act, key, text) => `<button type="button" class="small" data-rxact="${act}" data-key="${esc(key)}" style="margin-left:6px;padding:1px 8px;font-size:12px;vertical-align:middle">${text}</button>`;
-  const advInfo = ({v, a, d, date}) => `${a.src}: ${a.text} · ${d.check || d.once ? "due today" : "day " + d.today[0].n + (d.of ? " of " + d.of : " (until recovery)")} · ${rxTitle(v) || "prescribed " + dshow(date)}`;
+  const advInfo = ({v, a, d, date}) => `${a.src}: ${a.text} · ${d.check || d.once ? "due today" : "day " + d.today[0].n + (d.of ? " of " + d.of : d.open ? " (until Completed)" : " (until recovery)")} · ${rxTitle(v) || "prescribed " + dshow(date)}`;
   const what = t => { const M = t.items.filter(x => x.l); return M.length ? `has <b>${esc(M.map(x => x.l.med).join(", "))}</b> as per your saved prescription.` : "has advice to follow as per your saved prescription."; };
   return L.map(t => `<div class="h-row" role="button" tabindex="0" data-pat="1" data-pid="${esc(t.pid)}" data-pname="${esc(t.pname)}">${homeBadge(today(), "warn")}<span class="h-nm">Today <b class="ar">${esc(t.name)}</b>${btn("done", t.key, "Completed")}${btn("review", t.key, "Review")} ${what(t)}</span><span class="h-sub">${t.items.map(x => `<span style="display:block">${esc(x.l ? (t.items.length > 1 ? x.l.med + ": " : "") + info(x) : advInfo(x))}</span>`).join("")}</span></div>`).join("");
 }
@@ -4697,8 +4745,10 @@ async function savePdf(inner, filename, printHtml){
     // the parts: top-level blocks (a long block of several visits is split into its own children)
     let parts = [...box.children].filter(el => el.tagName !== "STYLE");
     if (parts.length === 1 && parts[0].children.length > 1) parts = [...parts[0].children];
-    const base = await html2pdf().from(document.createElement("div")).toPdf().get("pdf"), JsPDF = (window.jspdf && window.jspdf.jsPDF) || base.constructor;
-    const pdf = new JsPDF({unit:"mm", format:"a4", orientation:"portrait"}), M = {l:10, t:10, b:12}, PW = 210 - 2 * M.l, PH = 297 - M.t - M.b;
+    // v143: use the document html2pdf itself makes – building a new one from base.constructor failed ("addImage is not a function")
+    const pdf = await html2pdf().set({jsPDF:{unit:"mm", format:"a4", orientation:"portrait"}}).from(document.createElement("div")).toPdf().get("pdf");
+    while (pdf.getNumberOfPages() > 1) pdf.deletePage(pdf.getNumberOfPages());
+    const M = {l:10, t:10, b:12}, PW = 210 - 2 * M.l, PH = 297 - M.t - M.b;
     let y = 0, first = true;
     for (const el of parts) {
       const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
@@ -4974,14 +5024,25 @@ async function saveHorseFields(h, patch){
   await W(() => db.doc("horses/" + h._id).set(k));
 }
 // photo + the horse's info drawn into one JPEG (for sending / printing)
-// feeding of one horse now: present = latest saved plan (final first), required / standard = from body weight, body score and feeding status
+// feeding of one horse now: ongoing = typed ongoing ration or last final plan (else latest plan, Horses Data, latest prescription);
+// required / standard = from body weight, body score and feeding status
 function horseFeedNow(h){
   const P = (S.feedPlans || []).filter(r => r.horseId === h._id).sort((a, b) => String(b.savedAt || "").localeCompare(String(a.savedAt || "")));
-  const pl = P.find(r => r.status === "Final") || P[0] || null, res = pl && pl.res || {};
+  const pl = P.find(r => r.status === "Final") || P[0] || null;
   let std = null; try { const r = fdChartData().ok.find(x => x.h._id === h._id); if (r) std = r.R.stdc; } catch(e){}
   const num = v => v === null || v === undefined || v === "" || !isFinite(+v) ? null : +v;
-  return {presFeed:num(res.concKg), presHay:num(res.hayKg), reqFeed:std ? num(std.concAF) : null, stdHay:std ? num(std.hayAF) : null,
+  let og = null; try { og = fdOngoing(h); } catch(e){}
+  const last = bdVisits(h).find(v => num(v.concKg) !== null || num(v.hayKg) !== null);
+  const found = [og && {feed:num(og.feedKg), hay:num(og.hayKg), src:og.srcTxt, feedNames:og.feedNames, hayNames:og.hayNames},
+    pl && pl.res && {feed:num(pl.res.concKg), hay:num(pl.res.hayKg), src:"saved plan " + dshow(String(pl.savedAt || pl.date || "").slice(0, 10))},
+    {feed:num(h.concKg), hay:num(h.hayKg), src:"Horses Data"},
+    last && {feed:num(last.concKg), hay:num(last.hayKg), src:"prescription " + dshow(last.date)}].find(x => x && (x.feed !== null || x.hay !== null)) || {feed:null, hay:null, src:""};
+  return {presFeed:found.feed, presHay:found.hay, src:found.src, feedNames:found.feedNames || [], hayNames:found.hayNames || [], reqFeed:std ? num(std.concAF) : null, stdHay:std ? num(std.hayAF) : null,
     planDate:pl ? (pl.date || String(pl.savedAt || "").slice(0, 10)) : "", planStatus:pl ? pl.status || "" : ""};
+}
+function horseFeedRows(h){
+  const F = horseFeedNow(h), t = (v, n) => v === null ? "" : fdF(v, 2) + " kg/day" + (n.length ? " – " + n.join(", ") : "") + (F.src ? " (" + F.src + ")" : "");
+  return [["Ongoing Feed", t(F.presFeed, F.feedNames)], ["Ongoing Hay", t(F.presHay, F.hayNames)]];
 }
 // "Photo with info": choose with or without the feeding box
 function horsePhotoInfoAsk(id){
@@ -5018,7 +5079,7 @@ async function horsePhotoInfo(id, withFeed = true, previewOnly = false){
       ["Vaccination", hPrevText(hPrevState(h, "vacc"))], ["Deworming", hPrevText(hPrevState(h, "deworm"))],
       ["Last visit", last ? dshow(last.date) + (last.td ? " – " + last.td : "") : ""], ["Notes", h.listNotes]].filter(([, x]) => x !== undefined && x !== null && String(x).trim() !== "");
     const FE = horseFeedNow(h), fv = v => v === null || v === undefined || !isFinite(v) ? "" : fdF(v, 2) + " kg";
-    const feedBoxes = [["Present Feed", fv(FE.presFeed)], ["Required Feed", fv(FE.reqFeed)], ["Present Hay", fv(FE.presHay)], ["Standard Hay", fv(FE.stdHay)]];
+    const feedBoxes = [["Ongoing Feed", fv(FE.presFeed)], ["Required Feed", fv(FE.reqFeed)], ["Ongoing Hay", fv(FE.presHay)], ["Standard Hay", fv(FE.stdHay)]];
     // A4 page (210 × 297 mm) at 150 dpi: 1240 × 1754 px – everything is fitted inside it
     const W0 = 1240, H0 = 1754, cv = document.createElement("canvas"), cx = cv.getContext("2d"), F = "Segoe UI, Tahoma, Arial, sans-serif";
     let Z = W0 / 900, L;
@@ -5474,7 +5535,7 @@ function horseQrOpen(){
   if (!HQR_PEND || !S.loaded || !S.loaded.horses) return;
   const id = HQR_PEND; HQR_PEND = "";
   try { history.replaceState(null, "", location.pathname + location.hash); } catch(e){}
-  if ((S.horses || []).some(x => x._id === id)) setTimeout(() => showHorseCard(id, true), 400); else toast(T2("This horse is not in Horses Data any more.", "هذا الحصان لم يعد موجوداً في بيانات الخيل."));
+  if ((S.horses || []).some(x => x._id === id)) setTimeout(() => showScanPage(id), 400); else toast(T2("This horse is not in Horses Data any more.", "هذا الحصان لم يعد موجوداً في بيانات الخيل."));
 }
 // Horses Data › Barcode list – one barcode per horse, by name
 let HQR_Q = "";
@@ -5652,15 +5713,52 @@ function horseCardViewOnly(bg){
   bg.querySelectorAll("datalist").forEach(x => x.remove());
   bg.querySelectorAll("details").forEach(x => x.open = true);
 }
+function horseCardInfo(h){
+  const a = horseAge(h), HB = horseBwt(h), vs = bdVisits(h), last = vs[0];
+  const info = [["No.", h.listNo], ["Patient ID", h.pid], ["Name", h.name], ["English", h.nameEn], ["Type / Sex", h.sex], ["Breed", h.breed || " "],
+    ["Born", h.birth ? dshow(h.birth) : h.birthYear], ["Age", a === null ? "" : a + " yrs"], ["Body weight", h.weightKg ? h.weightKg + " kg" : ""], ["Standard BWT", HB.std ? Math.round(HB.std) + " kg" : HB.need || ""], ["Remarks on BWT", h.weightKg || h.bwtRemark ? (h.bwtRemark || HB.auto || "—") : ""], ["Category", h.category],
+    ["Height", heightShow(h.heightCm)], ["Body length (inch)", " "], ["Heart girth (inch)", " "], ["Body condition score", h.bcs ? h.bcs + (bcsRow(h.bcs) ? " – " + bcsRow(h.bcs).class : "") : ""], ["Feeding status", fdStatusText(h)], ...horseFeedRows(h), ["Job Status", h.workStatus], ["Syce Name", h.syce], ["Teeth", h.teeth], ["Hoof condition", h.hoofShoeing], ["Limb", h.limb], ["Shoeing type", h.shoeType], ["Date of shoeing", h.shoeDate ? dshow(h.shoeDate) : ""], ["Trimming", h.trimming], ["Sire", h.sire], ["Dam", h.dam],
+    ["Source", h.source], ["Rider", h.rider], ["Microchip", h.microchip], ["Service", horseSvc(h)], ["Visits", vs.length || ""], ["Last visit", last ? dshow(last.date) + (last.td ? " – " + last.td : "") : ""]]
+    .filter(([l, v]) => ["Breed", "Body length (inch)", "Heart girth (inch)"].includes(l) || v !== undefined && v !== null && String(v).trim() !== "");
+  return info;
+}
+// v143: a scanned barcode opens the horse as a PDF-style page (view only), with Download PDF and Print
+function horseScanInner(h){
+  const im = horseImg(h._id), mi = horseMarkImg(h._id), name = [h.name, h.nameEn].filter(Boolean).join(" / ") || h.pid || "Horse", st = bdPreg(h);
+  const rows = horseCardInfo(h).map(([l, v]) => [l, l === "Body length (inch)" ? h.lengthIn : l === "Heart girth (inch)" ? h.girthIn : l === "Remarks on BWT" ? (h.bwtRemark || horseBwt(h).auto) : v])
+    .filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== "");
+  const tmp = document.createElement("div");
+  tmp.innerHTML = breedSectionHTML(h) + compSectionHTML(h);
+  horseCardViewOnly(tmp);
+  tmp.querySelectorAll("summary").forEach(x => { const d = document.createElement("h3"); d.innerHTML = x.innerHTML; x.replaceWith(d); }); // plain headings in the PDF
+  tmp.querySelectorAll("details").forEach(x => { const d = document.createElement("div"); d.className = x.className; d.innerHTML = x.innerHTML; x.replaceWith(d); });
+  const pic = (x, alt) => x ? `<img src="${esc(x.data)}" alt="${alt}" style="max-width:48%;max-height:80mm;object-fit:contain;border:1px solid #ccc;border-radius:4px">` : "";
+  return `<div><h1 style="margin:0 0 2mm"><span class="ar">${esc(name)}</span></h1><p style="margin:0">${esc(dshow(today()))}</p>${st.pregnant ? `<p><b>🤰 ${esc(bdPregLine(st))}</b></p>` : ""}</div>
+    ${im || mi ? `<div style="display:flex;gap:4%;justify-content:center;margin:3mm 0">${pic(im, "Photo")}${pic(mi, "Marking")}</div>` : ""}
+    <table style="width:100%;border-collapse:collapse">${rows.map(([l, v]) => `<tr><td style="border:1px solid #bbb;padding:1mm 2mm;width:34%;font-weight:700">${esc(l)}</td><td style="border:1px solid #bbb;padding:1mm 2mm">${esc(String(v))}</td></tr>`).join("")}</table>
+    ${horseMarking(h) || h.headMark || h.legMark ? `<div><h3>Ident marking</h3>${horseMarksHTML(h, "mkline")}</div>` : ""}
+    ${tmp.innerHTML.trim() ? `<div>${tmp.innerHTML}</div>` : ""}`;
+}
+function showScanPage(id){
+  const get = () => (S.horses || []).find(x => x._id === id); if (!get()) return;
+  const box = document.createElement("div"); box.id = "scanPage";
+  box.style.cssText = "position:fixed;inset:0;z-index:9000;overflow:auto;background:#6b6f76;padding:0 0 24px";
+  box.innerHTML = `<div style="position:sticky;top:0;display:flex;gap:8px;justify-content:center;padding:8px;background:#33363b;z-index:1"><button class="pri" data-s="pdf">⬇ Download PDF</button><button data-s="print">🖨 Print</button><button data-s="close">Close</button></div>
+    <div class="doc" style="background:#fff;color:#000;max-width:210mm;margin:12px auto;padding:10mm;box-shadow:0 2px 14px rgba(0,0,0,.45);overflow-wrap:anywhere"></div>`;
+  const style = document.createElement("style"); style.textContent = DOC_CSS; box.appendChild(style);
+  document.body.appendChild(box);
+  const page = box.querySelector(".doc"); let prev = "";
+  const draw = () => { const h = get(); if (!h) return; const x = horseScanInner(h); if (x !== prev) { prev = x; page.innerHTML = x; } };
+  draw(); const timer = setInterval(() => box.isConnected ? draw() : clearInterval(timer), 1500); // photos and records may still be loading
+  box.onclick = e => { const b = e.target.closest("[data-s]"); if (!b) return; const h = get(); if (b.dataset.s === "close") { clearInterval(timer); box.remove(); return; }
+    if (!h) return; draw(); const nm = h.nameEn || h.name || h.pid, html = docPage("Horse card – " + nm, prev);
+    if (b.dataset.s === "print") openPrint(html); else savePdf(prev, "horse_" + fileSafe(nm) + ".pdf", html); };
+}
 function showHorseCard(id, view){
   const h = (S.horses || []).find(x => x._id === id); if (!h) return;
   const im = horseImg(id), mi = horseMarkImg(id), a = horseAge(h), mk = horseMarking(h), cap = horseCapName(h), HB = horseBwt(h);
   const vs = S.visits.filter(v => ofHorse({pid:h.pid || "", name:h.name || h.nameEn || ""}, v)).sort((x, y) => (y.date || "").localeCompare(x.date || "")), last = vs[0];
-  const info = [["No.", h.listNo], ["Patient ID", h.pid], ["Name", h.name], ["English", h.nameEn], ["Type / Sex", h.sex], ["Breed", h.breed || " "],
-    ["Born", h.birth ? dshow(h.birth) : h.birthYear], ["Age", a === null ? "" : a + " yrs"], ["Body weight", h.weightKg ? h.weightKg + " kg" : ""], ["Standard BWT", HB.std ? Math.round(HB.std) + " kg" : HB.need || ""], ["Remarks on BWT", h.weightKg || h.bwtRemark ? (h.bwtRemark || HB.auto || "—") : ""], ["Category", h.category],
-    ["Height", heightShow(h.heightCm)], ["Body length (inch)", " "], ["Heart girth (inch)", " "], ["Body condition score", h.bcs ? h.bcs + (bcsRow(h.bcs) ? " – " + bcsRow(h.bcs).class : "") : ""], ["Feeding status", h.feedStatus], ["Job Status", h.workStatus], ["Syce Name", h.syce], ["Teeth", h.teeth], ["Hoof condition", h.hoofShoeing], ["Limb", h.limb], ["Shoeing type", h.shoeType], ["Date of shoeing", h.shoeDate ? dshow(h.shoeDate) : ""], ["Trimming", h.trimming], ["Sire", h.sire], ["Dam", h.dam],
-    ["Source", h.source], ["Rider", h.rider], ["Microchip", h.microchip], ["Service", horseSvc(h)], ["Visits", vs.length || ""], ["Last visit", last ? dshow(last.date) + (last.td ? " – " + last.td : "") : ""]]
-    .filter(([l, v]) => ["Breed", "Body length (inch)", "Heart girth (inch)"].includes(l) || v !== undefined && v !== null && String(v).trim() !== "");
+  const info = horseCardInfo(h);
   modal(`<h2><span class="ar">${esc([h.name, h.nameEn].filter(Boolean).join(" / ") || h.pid || "Horse")}</span></h2>
     ${bdPreg(h).pregnant ? `<div class="pregwarn" style="margin-top:0">🤰 <b>${esc(bdPregLine(bdPreg(h)))}</b></div>` : ""}
     <div class="hcard">
@@ -6322,7 +6420,7 @@ function rxFillData(p, pv, hr, hw){
   put("category", (hr && hr.category) || f.category || last.category); put("source", (hr && hr.source) || f.source || last.source);
   const hid = hr && hr._id, fp = (S.feedPlans || []).filter(r => (hid && r.horseId === hid) || (p.pid && r.pid && String(r.pid) === String(p.pid))).sort((a, b) => String(b.savedAt || "").localeCompare(String(a.savedAt || "")))[0];
   const r1 = v => { const n = N(v); return n === null ? "" : String(+n.toFixed(1)); }, fres = (fp && fp.res) || {};
-  put("feedStatus", (hr && hr.feedStatus) || (fp && fp.inp && fp.inp.status) || last.feedStatus);
+  put("feedStatus", (hr && fdStatusNow(hr).status) || (fp && fp.inp && fp.inp.status) || last.feedStatus);
   put("concKg", fp ? r1(fres.concKg) : last.concKg); put("hayKg", fp ? r1(fres.hayKg) : last.hayKg);
   put("bcs", (hr && N(hr.bcs) !== null ? hr.bcs : "") || (N(f.bcs) !== null ? f.bcs : "") || last.bcs);
   put("bwtRemark", (hr && hr._id && horseBwt(hr).remark) || last.bwtRemark); // Remarks on BWT from Horses Data (typed, else auto from BCS / standard)
@@ -6734,7 +6832,7 @@ function horseHub(id){
   modal(`<div class="row" style="align-items:center;gap:12px">${im ? `<img src="${esc(im.data)}" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line)">` : '<span style="font-size:40px">🐴</span>'}
       <div><h2 style="margin:0"><span class="ar">${esc([h.name, h.nameEn].filter(Boolean).join(" / ") || h.pid)}</span></h2><div class="small muted">${esc([h.pid && "ID " + h.pid, h.listNo && "No. " + h.listNo, h.category, h.sex, h.breed].filter(Boolean).join(" · "))}</div></div></div>
     <div style="margin-top:8px">
-      ${row("🐴", "Horse Info Card", esc([h.weightKg && h.weightKg + " kg", h.bwtRemark || horseBwt(h).auto, h.feedStatus].filter(Boolean).join(" · ")), b("card", "Open", true))}
+      ${row("🐴", "Horse Info Card", esc([h.weightKg && h.weightKg + " kg", h.bwtRemark || horseBwt(h).auto, fdStatusNow(h).status].filter(Boolean).join(" · ")), b("card", "Open", true))}
       ${row("🌾", "Formulation", fp ? esc([fp.status, fp.ratio, fp.hay, fp.conc1].filter(Boolean).join(" · ")) + (ong ? " · " + esc(T2("ongoing", "الحالي")) + ": " + esc(ong.srcTxt) : "") : esc(T2("No saved plan yet", "لا توجد خطة محفوظة بعد")), b("fd", "Open") + b("fdp", "🖨 Print formulation"))}
       ${bk !== "gelding" ? row("🐎", "Breeding Data", esc(nb ? nb + " " + T2("check-up(s)", "فحص") : T2("No check-ups yet", "لا توجد فحوصات بعد")) + (bdPreg(h).pregnant ? `<br><b class="red">🤰 ${esc(bdPregLine(bdPreg(h)))}</b>` : ""), b("bd", nb ? "Open" : "+ Add")) : ""}
       ${row("💊", "Latest Prescription", lv ? esc(dshow(lv.date) + (lv.td ? " – " + lv.td : "")) + ` · ${vs.length} ${esc(T2("visit(s)", "زيارة"))}` : esc(T2("No prescription yet", "لا توجد وصفة بعد")), (lv ? b("rx1", "Open") : "") + b("rxall", "See all") + b("rxnew", "+ Rx"))}
@@ -7246,6 +7344,7 @@ function hFieldVal(h, k){
   if ((k === "sire" || k === "dam") && !h[k]) { const p = pedOf(h._id); const v = p && pedName(p[k === "sire" ? "s" : "d"]); if (v) return v; }
   const a = horseAge(h);
   switch (k) {
+    case "feedStatus": return fdStatusNow(h).status;
     case "born": return h.birth ? dshow(h.birth) : (h.birthYear || "");
     case "shoeDate": return h.shoeDate ? dshow(h.shoeDate) : "";
     case "age": return a === null ? "" : a + " yrs";
@@ -7306,6 +7405,7 @@ function hGroupVal(h, k){
     case "age": return ageBand(horseAge(h));
     case "service": { const v = horseSvc(h); return v === "Not available" ? "" : v; }
     case "bcs": return h.bcs === undefined || h.bcs === null || h.bcs === "" ? "" : String(h.bcs);
+    case "feedStatus": return fdStatusNow(h).status;
     case "color": return mkSplit(h.color)[0] || String(h.color || "").trim();
   }
   return String(h[k] ?? "").trim();
@@ -7388,6 +7488,7 @@ function renderHorses(main){
   <div class="panel"><div class="row"><h2 style="margin:0">Horses Data / بيانات الخيل</h2><span class="spacer"></span>
     ${nList < H_BUILTIN.n ? `<button id="hSeed">🔓 Load built-in horse list (${H_BUILTIN.n})</button>` : ""}<button id="hXlsx">⬇ Excel</button><button id="hSum">📋 Horse List &amp; summary</button><button id="hDup">🔀 Find &amp; merge duplicates</button><button id="hArr" class="${HARR ? "pri" : ""}">↕ ${HARR ? "Done arranging" : "Arrange"}</button><button id="hCols">⚙ Columns</button><button id="hAddCol">+ Add column</button><button class="pri" id="hAdd">+ Add horse</button></div>
     ${hTabs()}
+    ${fdNoticeHTML()}
     <p class="small muted">All horse details in one place – add, edit or delete here. New prescription and the Examination Sheet use this straight away: type a horse's name or ID there and its details pop up to fill (you confirm first), and each field shows the saved value when you click into it.</p>
     <div class="row" style="margin-bottom:8px">${[["all","All"], ...HCATS.map(c => [c[0], c[0].split(" / ")[1] || c[0]])].map(([c,t]) => `<button class="small ${c===horseC?"pri":""}" data-hc="${esc(c)}">${esc(t)} (${c==="all"?all.length:cnt(h => hk(h.category) === hk(c))})</button>`).join("")}</div>
     <input id="hq" placeholder="Search name (Arabic / English), ID, type, marking, notes… (spelling mistakes OK)" value="${esc(horseQ)}" style="max-width:420px">
@@ -7395,6 +7496,7 @@ function renderHorses(main){
     ${HARR ? `<p class="small" style="margin:6px 0 0;background:var(--soft);padding:6px 8px;border-radius:6px">Arrange: <b>◀ ▶</b> on a heading moves that column (with its information) left or right. <b>▲ ▼</b> on a row moves that horse up or down – its serial No. swaps with the neighbour. Press <b>Done arranging</b> when finished.</p>` : ""}
     ${HVIEW !== "table" ? '<p class="small muted" style="margin:8px 0 0">Tap a photo or a name to show that horse\'s details.</p><div class="hlist" id="hbody"></div>' : `<div class="tbl" style="margin-top:10px"><table><thead><tr><th>Photo</th>${hcolsShown().map(([t, k, l]) => `<th${["age","weightKg","visits"].includes(k) ? ' class="num"' : ""}>${HARR ? `<button class="colmv" data-cmv="${t}:${esc(k)}:-1" title="Move column left" aria-label="Move ${esc(l)} left">◀</button>` : ""}${esc(l)}${HARR ? `<button class="colmv" data-cmv="${t}:${esc(k)}:1" title="Move column right" aria-label="Move ${esc(l)} right">▶</button>` : ""}</th>`).join("")}<th></th></tr></thead><tbody id="hbody"></tbody></table></div>`}
     <div class="row" style="margin-top:10px;justify-content:center"><button class="pri" id="hAdd2">+ Add horse</button></div></div>`;
+  fdNoticeWire(main);
   const COLS = hcolsShown();
   const cellOf = (t, k, h, a, nv) => { if (t === "c") { const c = HCOLS().find(x => x.key === k); return `<td class="small${c && c.type==="number"?" num":""}">${esc(c ? hcolShow(c, h[c.key]) : "")}</td>`; }
     switch (k) {
@@ -8671,7 +8773,7 @@ window.LANG_CFG = {def:"en", pickEn:false, skip:"script,style,textarea,input,sel
   Object.assign(D, {"Edit photo": "تعديل الصورة", "Photo saved – you can keep editing it.": "تم حفظ الصورة – يمكنك متابعة تعديلها.", "Marking photo saved – you can keep editing it.": "تم حفظ صورة العلامات – يمكنك متابعة تعديلها.", "Crop, rotate, enhance, remove or change background": "قص، تدوير، تحسين، إزالة أو تغيير الخلفية"});
   Object.assign(D, {"Photo with info – preview": "صورة مع المعلومات – معاينة", "With feeding": "مع التغذية", "Making the preview…": "جارٍ تجهيز المعاينة…", "Download": "تنزيل"});
   Object.assign(D, {"Photo with info": "صورة مع المعلومات", "Choose what the picture should show.": "اختر ما تعرضه الصورة.", "With feeding (present / required feed and hay)": "مع التغذية (العلف والدريس الحالي / المطلوب)", "Without feeding": "بدون التغذية"});
-  Object.assign(D, {"Feeding per day (kg as fed)": "التغذية في اليوم (كغ كما تُقدَّم)", "Present Feed": "العلف الحالي", "Required Feed": "العلف المطلوب", "Present Hay": "الدريس الحالي", "Standard Hay": "الدريس القياسي", "Present = Feeding Management plan saved *": "الحالي = خطة إدارة التغذية المحفوظة *", "Present = Feeding Management plan saved * (draft)": "الحالي = خطة إدارة التغذية المحفوظة * (مسودة)", "Present = no saved Feeding Management plan yet": "الحالي = لا توجد خطة تغذية محفوظة بعد", "Last visit": "آخر زيارة", "Notes": "ملاحظات"});
+  Object.assign(D, {"Feeding per day (kg as fed)": "التغذية في اليوم (كغ كما تُقدَّم)", "Present Feed": "العلف الحالي", "Ongoing Feed": "العلف الحالي", "Ongoing Hay": "الدريس الحالي", "Required Feed": "العلف المطلوب", "Present Hay": "الدريس الحالي", "Standard Hay": "الدريس القياسي", "Present = Feeding Management plan saved *": "الحالي = خطة إدارة التغذية المحفوظة *", "Present = Feeding Management plan saved * (draft)": "الحالي = خطة إدارة التغذية المحفوظة * (مسودة)", "Present = no saved Feeding Management plan yet": "الحالي = لا توجد خطة تغذية محفوظة بعد", "Last visit": "آخر زيارة", "Notes": "ملاحظات"});
   Object.assign(D, {"Light · 40 MB": "خفيف · 40 ميغابايت", "🪄 Horse found in # s – now choose the new background.": "🪄 تم تحديد الحصان خلال # ث – اختر الخلفية الجديدة الآن."});
   Object.assign(D, {"New background": "خلفية جديدة", "Background": "الخلفية", "Gradient": "تدرّج", "Blur original": "تمويه الأصلية", "Your picture…": "صورتك…", "Edges": "الحواف", "sharp": "حادة", "soft": "ناعمة", "Soft shadow under the horse": "ظل ناعم تحت الحصان", "Touch up": "تنقيح", "Off": "إيقاف", "Erase": "مسح", "Restore": "استعادة", "size": "الحجم", "Undo": "تراجع", "Use this photo": "استخدم هذه الصورة", "Fast · 40 MB": "سريع · 40 ميغابايت", "Sharp · 80 MB": "دقيق · 80 ميغابايت", "🪄 Removing background… The first time this downloads the AI tool (about # MB) – please wait.": "🪄 جارٍ إزالة الخلفية… في المرة الأولى يتم تنزيل أداة الذكاء الاصطناعي (حوالي # ميغابايت) – يرجى الانتظار.", "🪄 Horse found – now choose the new background.": "🪄 تم تحديد الحصان – اختر الخلفية الجديدة الآن.", "🪄 Simple background removal used (the AI tool needs internet). It works best with a plain background.": "🪄 تم استخدام الإزالة البسيطة للخلفية (أداة الذكاء الاصطناعي تحتاج إنترنت). تعمل أفضل مع خلفية سادة.", "Simple mode – use 🖌 Restore / 🧽 Erase to fix any edges.": "الوضع البسيط – استخدم 🖌 استعادة / 🧽 مسح لإصلاح الحواف.", "🧽 Rub over parts of the background that are still there.": "🧽 امسح فوق أجزاء الخلفية المتبقية.", "🖌 Rub over parts of the horse that were cut off.": "🖌 امسح فوق أجزاء الحصان التي قُطعت.", "Nothing to undo.": "لا يوجد ما يمكن التراجع عنه.", "Could not read that picture.": "تعذرت قراءة هذه الصورة.", "🎨 New background added. Press ↺ Original photo to undo.": "🎨 تمت إضافة خلفية جديدة. اضغط ↺ الصورة الأصلية للتراجع.", "Background not changed.": "لم تتغير الخلفية."});
   Object.assign(D, {"Not yet vaccinated – no record": "لم يُطعَّم بعد – لا يوجد سجل", "Not yet dewormed – no record": "لم يُعالَج من الديدان بعد – لا يوجد سجل", "Due date: *": "تاريخ الاستحقاق: *", "+ First dose": "+ أول جرعة", "Next date": "التاريخ التالي"});
